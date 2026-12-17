@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -89,7 +91,7 @@ val verifyYamnetAssets by tasks.registering {
     doLast {
         for (f in files) {
             val file = f.asFile
-            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+            val digest = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
             val actual = digest.joinToString("") { "%02x".format(it) }
             check(actual == expected.getValue(file.name)) { "${file.name}: SHA-256 $actual does not match the published file" }
         }
