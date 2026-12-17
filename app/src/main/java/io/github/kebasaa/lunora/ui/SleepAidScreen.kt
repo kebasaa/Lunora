@@ -42,7 +42,7 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SleepAidScreen(onBack: () -> Unit) {
+fun SleepAidScreen(onBack: () -> Unit, onProgrammes: () -> Unit = {}) {
     val c = LocalContext.current
     val s = LunoraApp.instance.settings
     var refresh by remember { mutableIntStateOf(0) }
@@ -58,6 +58,7 @@ fun SleepAidScreen(onBack: () -> Unit) {
     }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         TopAppBar(title = { Text("Sleep sounds") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
+        TextButton(onClick = onProgrammes, Modifier.padding(horizontal = 12.dp)) { Text("Sleep programmes →") }
         Section("Sounds") {
             key(refresh) {
                 SleepAid.all(c).forEach { snd ->

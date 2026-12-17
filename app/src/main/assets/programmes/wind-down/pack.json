@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "id": "wind-down",
+  "title": "Wind down",
+  "author": "Lunora contributors",
+  "licence": "CC0-1.0 (public domain dedication); written for Lunora",
+  "language": "en",
+  "collections": [
+    {
+      "id": "basics",
+      "title": "Basics",
+      "description": "A short sample programme. Packs like this one can be added from a file.",
+      "programmes": [
+        {
+          "id": "five-evenings",
+          "title": "Five calmer evenings",
+          "description": "One small habit per evening, about five minutes each.",
+          "modules": [
+            {
+              "id": "anchor",
+              "type": "text",
+              "title": "Evening 1 · Pick a wake-up time",
+              "minutes": 3,
+              "body": "Your body clock follows your mornings more than your evenings. Choose one wake-up time you can keep on most days, including weekends, and set it as your goal in Lunora.\n\nTonight, just notice when you start to feel sleepy. You don't need to change anything yet."
+            },
+            {
+              "id": "light",
+              "type": "text",
+              "title": "Evening 2 · Dim the last hour",
+              "minutes": 3,
+              "body": "Bright light late in the evening tells your brain it is still daytime. An hour before bed, switch to lamps, lower the screen brightness, and keep the bedroom dark.\n\nIf you read on the phone, use the dark theme and keep it at arm's length."
+            },
+            {
+              "id": "breath",
+              "type": "audio",
+              "title": "Evening 3 · Slow breathing with soft noise",
+              "minutes": 5,
+              "media": ["builtin:PINK"],
+              "body": "Lie down and let the sound play. Breathe in through your nose for a count of four, and out for a count of six. If your mind wanders, go back to counting. Stop whenever you like; the sound fades out by itself."
+            },
+            {
+              "id": "worry",
+              "type": "text",
+              "title": "Evening 4 · Park tomorrow's worries",
+              "minutes": 4,
+              "body": "Take a piece of paper before you go to bed. Write down what is still on your mind, and the next small step for each item. Then put the paper away. Those thoughts are on paper now, so you don't have to keep them in your head tonight."
+            },
+            {
+              "id": "check",
+              "type": "question",
+              "title": "Evening 5 · Looking back",
+              "body": "Which of the four habits felt easiest to keep?",
+              "options": ["Fixed wake-up time", "Dimmer evenings", "Slow breathing", "Writing worries down"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

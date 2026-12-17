@@ -98,6 +98,8 @@ class TrackingTile : TileService() {
         }
     }
 
+    // The Intent overload is used only below API 34, where the PendingIntent one doesn't exist.
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     @Suppress("DEPRECATION")
     override fun onClick() {
         super.onClick()

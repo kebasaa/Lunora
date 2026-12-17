@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
             null -> Unit
             "report" -> { nav.tab = "journal"; nav.push("report") }
             "sleepaid" -> nav.push("sleepaid")
+            "programmes" -> nav.push("programmes")
             "night" -> Unit
             else -> if (route.startsWith("prestart")) { nav.tab = "sleep"; app.pendingStartMethod = if ("reminder" in route) "reminder" else "button"; app.launchTick.value++ }
                 else if (route.startsWith("journal:")) { nav.tab = "journal"; nav.push("night:" + route.removePrefix("journal:")) }
@@ -122,7 +123,8 @@ private fun Main(nav: Nav) {
         when {
             top.startsWith("night:") -> NightDetailScreen(top.removePrefix("night:"), onBack = { nav.pop() }, open = { nav.push(it) })
             top == "report" -> ReportScreen(onBack = { nav.pop() })
-            top == "sleepaid" -> SleepAidScreen(onBack = { nav.pop() })
+            top == "sleepaid" -> SleepAidScreen(onBack = { nav.pop() }, onProgrammes = { nav.push("programmes") })
+            top == "programmes" -> io.github.kebasaa.lunora.ui.ProgrammesScreen(onBack = { nav.pop() })
         }
         return
     }
