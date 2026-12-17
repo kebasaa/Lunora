@@ -1,0 +1,95 @@
+# Lunora architecture
+
+## Stack
+
+| Concern | Choice | Why |
+|---|---|---|
+| Language | Kotlin 2.1 (JVM 17) | First-class on Android; the same language for app and pure logic. |
+| UI | Jetpack Compose + Material 3 | Small, declarative, no XML layouts; Apache-2.0. |
+| Storage | Room (SQLite) + DataStore Preferences | Typed queries and migrations; all data stays in app-private storage. |
+| Background | Foreground `Service` + `AlarmManager.setAlarmClock` + broadcast receivers | The only APIs that give exact, Doze-exempt alarms and an all-night microphone. WorkManager is used for nothing time-critical. |
+| Audio | `AudioRecord` (PCM 16-bit mono, 44.1 kHz) + own DSP in `:core` | No native code to build; testable on the JVM. |
+| Sound classifier | DSP rules in `:core`, with an optional open model (YAMNet, Apache-2.0) behind an interface | See decisions.md. Works fully without the model. |
+| Health | Health Connect client (Apache-2.0, AndroidX) | Not Google Play Services; works on de-Googled devices that have Health Connect. |
+| Build | Gradle 8.14 wrapper, AGP 8.10, GitHub Actions | Built only in CI. |
+
+Every dependency is Apache-2.0 or MIT/BSD and GPL-3.0 compatible. There is no Google Play Services, Firebase, analytics,
+ads, billing, accounts or network access except the opt-in weather lookup. `dependenciesInfo` is excluded from the APK so
+F-Droid can build it reproducibly.
+
+## Modules
+
+```
+:core   pure Kotlin/JVM library, no Android imports
+        alarm/      wake-window planning and the smart-wake decision rule (05)
+        audio/      mel front-end, levels, event rules, snore episodes, breathing rate (03)
+        analysis/   movement epochs, asleep/awake timeline, stage heuristic (04)
+        metrics/    per-night metrics, quality score, consistency, trends, weekly report (06)
+        model/      plain data classes shared with the app (07)
+:app    Android application
+        data/       Room entities/DAOs, repositories, DataStore settings, export/import
+        tracking/   TrackingService (foreground), audio + accelerometer capture, clip writer
+        alarm/      AlarmScheduler, receivers (boot, time zone, time set, package replaced, keep-alive),
+                    AlarmRingActivity, ringing player, bedtime reminders
+        health/     Health Connect sync
+        ui/         Compose screens: home, session, ringing, journal, clips, statistics, sleep aid, settings, onboarding
+```
+
+All decision logic (when to ring, what is asleep, which sound is a snore, every metric) lives in `:core` and is covered by
+plain JUnit tests that run with `./gradlew test`. The app only feeds it samples and timestamps and persists the result.
+
+## Meeting the platform requirements (01-platform.md)
+
+### Exact alarms
+- `AlarmScheduler` uses `AlarmManager.setAlarmClock()` only. That form is exempt from Doze and app standby, and shows the
+  alarm icon. Each purpose has its own request code: `ARM` (window start), `DEADLINE` (window end), `NO_SNOOZE`
+  (intelligent-snooze cut-off), `KEEP_ALIVE` (watchdog), so none replaces another.
+- The `PendingIntent` targets a broadcast receiver (`AlarmReceiver`), not the service, so it also fires when the process is
+  dead. The receiver forwards to the running service, or, if there is none, rings directly via the ringing notification.
+- Permissions: `USE_EXACT_ALARM` (API 33+, alarm-clock apps) and `SCHEDULE_EXACT_ALARM` with `maxSdkVersion=32`.
+  Before starting a session with an alarm, `canScheduleExactAlarms()` is checked; if false the session is not started
+  and the user is sent to the "Alarms & reminders" page.
+- Triggers are always computed from the stored **local wall-clock time and zone** (`LocalDate` + `LocalTime` →
+  `ZonedDateTime` → instant), never by adding 24 h to an instant, so DST and zone changes are correct.
+
+### Overnight foreground microphone service that survives Doze
+- `TrackingService` is started with `startForegroundService()` from the user's tap (the app is in the foreground, which
+  Android 11+ requires for a microphone FGS) and calls `startForeground()` immediately with an ongoing, silent,
+  low-importance notification.
+- Service type is chosen at runtime as the spec describes: `MICROPHONE` (+`LOCATION` if weather is on and granted) when
+  the microphone is granted, otherwise `SPECIAL_USE` (API 34+, property "sleep analysis") for accelerometer-only nights.
+  The manifest declares `microphone|specialUse|location` and the matching `FOREGROUND_SERVICE_*` permissions.
+- It holds one `PARTIAL_WAKE_LOCK` for the whole session (released on stop), registers the accelerometer with an explicit
+  period and `maxReportLatencyUs = 0`, and records with `AudioRecord` on its own thread. Doze does not suspend a
+  foreground service holding a wake lock.
+- State (session id, start, alarm plan, last epoch, smart-rule state) is persisted every 30 s epoch. The service returns
+  `START_STICKY`; on a null-intent restart it resumes from persisted state (accelerometer only, since the microphone
+  cannot be restarted from the background) and marks the gap as "no data".
+- `KEEP_ALIVE` alarm every 10 min: if the service is gone it posts a "tracking stopped" notification and re-arms the alarm.
+- Battery: before the first session, `isIgnoringBatteryOptimizations()` and `isBackgroundRestricted()` are checked and the
+  user can open `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Sessions closed by process death are counted and re-show
+  the warning.
+
+### Reboot, app update, time-zone and clock changes
+`SystemEventsReceiver` listens to `BOOT_COMPLETED`, `LOCKED_BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIMEZONE_CHANGED` and
+`TIME_SET`. On each it recomputes and re-arms the next alarm and bedtime reminders from wall-clock settings. After a boot
+or update during a session, the session is closed at its last persisted time and a "tracking was interrupted"
+notification is posted; an update during a session also sets a session flag.
+
+### Alarm screen over the lock screen
+- When the alarm fires, a notification on the `alarm` channel (importance HIGH, `CATEGORY_ALARM`) carries a
+  **full-screen intent** to `AlarmRingActivity`, plus Snooze / Stop actions.
+- `AlarmRingActivity` calls `setShowWhenLocked(true)` and `setTurnScreenOn(true)` and is `showOnLockScreen`/
+  `excludeFromRecents`. It asks `KeyguardManager.requestDismissKeyguard()` only when the user stops the alarm.
+- The sound is played by the app (`MediaPlayer` on `USAGE_ALARM`, transient audio focus, fade-in ramp), not by the
+  notification, so it keeps ringing if the full-screen intent is denied. On API 34+ `canUseFullScreenIntent()` is checked
+  and the user is warned; the heads-up notification with actions is the fallback.
+
+## Storage and backup
+Room database and DataStore in app-private storage; audio clips in `files/clips/`, shared through a `FileProvider`.
+Auto-backup includes only the database and settings (`dataExtractionRules` / `fullBackupContent` exclude `clips/`).
+
+## CI
+`.github/workflows/android.yml`: JDK 17, `gradle/actions/setup-gradle` (which validates the wrapper jar), `lintDebug`,
+`test` (all modules), `assembleDebug`, and the debug APK as an artifact. A second job builds a signed release only when
+the four `LUNORA_KEY*` secrets exist, and otherwise logs that it skipped.

@@ -1,0 +1,99 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Also validates the checksum of gradle/wrapper/gradle-wrapper.jar.
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Lint
+        run: ./gradlew --no-daemon lintDebug
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon test
+
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lunora-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            app/build/reports/
+            core/build/reports/
+
+  release:
+    # Signed release build; skipped cleanly when the signing secrets are absent (forks, PRs).
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_SIGNING: ${{ secrets.LUNORA_KEYSTORE_BASE64 != '' && secrets.LUNORA_KEYSTORE_PASSWORD != '' && secrets.LUNORA_KEY_ALIAS != '' && secrets.LUNORA_KEY_PASSWORD != '' }}
+    steps:
+      - name: Signing secrets missing, skipping release
+        if: env.HAS_SIGNING != 'true'
+        run: echo "Release signing secrets are not configured; skipping the signed release build."
+
+      - uses: actions/checkout@v4
+        if: env.HAS_SIGNING == 'true'
+
+      - uses: actions/setup-java@v4
+        if: env.HAS_SIGNING == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: env.HAS_SIGNING == 'true'
+
+      - name: Build signed release APK
+        if: env.HAS_SIGNING == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.LUNORA_KEYSTORE_BASE64 }}
+          LUNORA_KEYSTORE_PASSWORD: ${{ secrets.LUNORA_KEYSTORE_PASSWORD }}
+          LUNORA_KEY_ALIAS: ${{ secrets.LUNORA_KEY_ALIAS }}
+          LUNORA_KEY_PASSWORD: ${{ secrets.LUNORA_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          export LUNORA_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          ./gradlew --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Upload release APK
+        if: env.HAS_SIGNING == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lunora-release-apk
+          path: app/build/outputs/apk/release/*.apk
