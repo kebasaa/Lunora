@@ -48,6 +48,7 @@ import io.github.kebasaa.lunora.sleepaid.SleepAid
 import io.github.kebasaa.lunora.tracking.TrackingService
 import io.github.kebasaa.lunora.tracking.TrackingState
 import io.github.kebasaa.lunora.ui.theme.Night
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -144,7 +145,7 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
     }
 }
 
-private fun kotlinx.coroutines.CoroutineScope.launchHold(start: Long, onProgress: (Float) -> Unit) = kotlinx.coroutines.launch {
+private fun kotlinx.coroutines.CoroutineScope.launchHold(start: Long, onProgress: (Float) -> Unit) = launch {
     while (true) {
         val p = ((System.currentTimeMillis() - start) / 1500f).coerceAtMost(1f)
         onProgress(p)

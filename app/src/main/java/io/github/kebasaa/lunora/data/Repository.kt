@@ -18,6 +18,7 @@ import io.github.kebasaa.lunora.core.audio.SoundEvent
 import io.github.kebasaa.lunora.core.audio.median
 import io.github.kebasaa.lunora.core.metrics.Metrics
 import io.github.kebasaa.lunora.core.metrics.NightRecord
+import io.github.kebasaa.lunora.health.HealthSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,7 +48,7 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         if (!keep) { deleteSession(id); return }
         analyze(id)
         applyClipRetention()
-        io.launch { runCatching { io.github.kebasaa.lunora.health.HealthSync(c).writeSession(id) } }
+        io.launch { runCatching { HealthSync(c).writeSession(id) } }
     }
 
     /** (Re-)analyse a stopped night from its stored events (04, 06). */
@@ -129,7 +130,7 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
     suspend fun deleteSession(id: String) {
         db.sessions().delete(id)
         File(clipsDir, id).deleteRecursively()
-        runCatching { io.github.kebasaa.lunora.health.HealthSync(c).deleteSession(id) }
+        runCatching { HealthSync(c).deleteSession(id) }
     }
 
     suspend fun deleteClip(clip: ClipEntity) {
@@ -144,7 +145,7 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
     }
 
     suspend fun eraseAll(alsoSettings: Boolean, alsoHealth: Boolean) {
-        if (alsoHealth) runCatching { io.github.kebasaa.lunora.health.HealthSync(c).deleteAll() }
+        if (alsoHealth) runCatching { HealthSync(c).deleteAll() }
         db.clips().deleteAll()
         db.sessions().deleteAll()
         db.baselines().deleteAll()

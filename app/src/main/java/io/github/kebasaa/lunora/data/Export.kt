@@ -132,7 +132,8 @@ class Exporter(private val c: Context, private val db: LunoraDb, private val set
         return if (t.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + t.replace("\"", "\"\"") + "\"" else t
     }
 
-    suspend fun csv(sessions: List<SessionEntity> = db.sessions().allStopped().sortedBy { it.startMs }): String {
+    suspend fun csv(given: List<SessionEntity>? = null): String {
+        val sessions = given ?: db.sessions().allStopped().sortedBy { it.startMs }
         val fmt = DateTimeFormatter.ISO_OFFSET_DATE_TIME
         val notes = db.notes().all().associateBy { it.id }
         val cols = listOf(
