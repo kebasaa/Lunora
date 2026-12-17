@@ -32,7 +32,7 @@ object LockedAlarm {
     fun rearm(c: Context, now: Long = System.currentTimeMillis()): Boolean {
         val a = RecoveryStore(c).load()?.alarm ?: return false
         val at = when (a.state) {
-            AlarmState.STOPPED, AlarmState.YIELDED -> return false
+            AlarmState.STOPPED -> return false
             AlarmState.FIRED -> now + 1_000
             AlarmState.SNOOZED -> a.snoozeEndTime ?: a.deadline
             else -> a.deadline

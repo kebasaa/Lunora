@@ -1,0 +1,73 @@
+# Device test checklist
+
+Manual checks for a real phone, ideally on Android 14 or newer and on one Android 10–13 phone. CI only checks the
+build, lint, the JVM tests in `:core`, and the Robolectric tests in `:app` (manifest, notification channels,
+device-protected storage, locked-boot re-arm).
+
+Useful commands (USB debugging on):
+
+```
+adb shell dumpsys alarm | grep -A3 lunora           # scheduled alarms and alarm clocks
+adb shell dumpsys activity services lunora          # foreground service and its type
+adb shell cmd appops get io.github.kebasaa.lunora.debug   # RECORD_AUDIO, exact alarm, FSI state
+adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenced microphone
+```
+
+## 1. First run and permissions
+- [ ] The setup screens ask for the microphone and notifications (API 33+). They offer the exact-alarm page (API 31–32) and battery-optimisation exemption. Each can be skipped.
+- [ ] Deny the microphone, then press Start: Lunora asks again once. If it's still denied, the night runs on the motion sensor, and the start screen shows the "microphone" warning.
+- [ ] API 34+: revoke "full-screen notifications" in system settings. The start screen warns, and **Fix** opens the right page.
+- [ ] API 31–32: revoke "Alarms & reminders". Starting a night with an alarm shows the explanation and does not start.
+
+## 2. A normal night (microphone)
+- [ ] Start with a smart alarm 30 min ahead and a 20 min window. The tracking notification shows and the night screen opens.
+- [ ] `dumpsys activity services` shows TrackingService in the foreground with type **microphone**.
+- [ ] Turn the screen off for 25 min. Snoring or talking near the phone shows up in the night's sounds afterwards.
+- [ ] The alarm rings inside the window on movement, or at the deadline at the latest. With the screen locked, the alarm screen opens over the lock screen and turns the screen on.
+- [ ] Snooze from the alarm screen, from the notification button, and by picking the phone up. Each snoozes, and the alarm rings again on time.
+- [ ] **Throughout the window and the snooze, the microphone keeps recording.** Check that the night's graph has no gap after the window starts. *(This was the main Android 14 risk; the fix is in `TrackingService.deliver`.)*
+- [ ] Stop. The mood prompt shows if it's enabled. The night opens in the journal with quality, graph and clips.
+
+## 3. Motion-only night
+- [ ] Switch to the motion sensor. Start, then put the phone face down on the mattress. The service type is **specialUse** (API 34+).
+- [ ] Movement in bed triggers the smart alarm.
+
+## 4. Process death and restore
+- [ ] During a night: `adb shell am kill io.github.kebasaa.lunora.debug` (or force-stop from recents; a swipe must **not** stop it).
+- [ ] Within 10 min the watchdog restarts the service. A "tracking was interrupted" notification appears, and the alarm stays set (`dumpsys alarm`).
+- [ ] Tap the notification. The app opens, the notification disappears, and the microphone records again (logcat shows no "silenced" lines; new sounds appear).
+- [ ] The night shows the gap ("processKilled"/"sessionRestored" events in an export).
+
+## 5. Reboot during a night
+- [ ] Start a night with an alarm about 20 min ahead, then reboot and **don't unlock**.
+- [ ] At the deadline the alarm rings on the lock screen, with Stop and Snooze buttons in the notification. Snooze works. Stop silences it.
+- [ ] Unlock afterwards. If you pressed Stop, the night is saved and ended at that time. If you didn't, tracking resumes (motion; tap the notification for the microphone) and the alarm takes over.
+- [ ] Reboot, then unlock right away. The night resumes and the alarm still rings.
+
+## 6. Time changes
+- [ ] During an armed night, change the time zone. The alarm keeps its wall-clock time.
+- [ ] Change the clock manually by +1 h. The alarm is recomputed.
+- [ ] Install a new APK over the running app during a night. The night continues, with an "appUpdated" event.
+
+## 7. Reminders, shortcuts, report
+- [ ] A bedtime reminder fires at the set offset. Tapping it opens the start screen with the goal's alarm filled in.
+- [ ] Long-press the launcher icon and use both shortcuts, once with the app closed and once with it open on another tab. Each starts a night (after the usual checks).
+- [ ] The weekly report notification arrives on Monday 10:00 when it's enabled.
+
+## 8. Health Connect
+- [ ] Turn it on in settings. The permission screen opens. Its "privacy policy" link opens Lunora's privacy page.
+- [ ] After a night, the sleep session (with stages) appears in Health Connect. Steps show next to the night.
+- [ ] Erase all, with "also remove Health Connect entries" ticked: the entries go.
+
+## 9. Sleep aid and audio focus
+- [ ] Start a sound with a 15 min timer. It fades out. Clips aren't recorded while it plays.
+- [ ] Another app's call or recording during the night: the session continues on motion, and the microphone warning appears after 5 min.
+
+## 10. Battery and storage
+- [ ] Battery below 20 % and unplugged at start: the warning shows. Plugging in dismisses it.
+- [ ] Not exempt from battery optimisation: the start screen shows the warning, and **Fix** opens the system prompt.
+- [ ] Less than 500 MB free with sound detection on: the warning shows at start.
+
+## 11. Export and import
+- [ ] Export the full zip with audio, erase all, then import it. Nights, notes and clips come back.
+- [ ] Export CSV and open it in a spreadsheet.

@@ -13,6 +13,9 @@ Where the spec is ambiguous, Lunora takes the [L] default from 12-open-questions
 | D7 | UI copy | Written fresh for Lunora, kept in Kotlin string literals for now; notification, channel and shortcut texts are in `strings.xml`. Translations would move them all to resources. |
 | D8 | Auto-stop of ringing | Default 10 min, per 09; 20 and 30 min selectable. |
 | D9 | Sleep-aid smart stop | Offered for both microphone and motion tracking. |
-| D10 | Direct boot | Not direct-boot aware: alarms are re-armed after the first unlock following a reboot (`BOOT_COMPLETED`), since settings live in credential-protected storage. |
+| D10 | Direct boot | Settings and the recovery record live in device-protected storage. On `LOCKED_BOOT_COMPLETED` the alarm of an interrupted night is re-armed for its deadline (or snooze end), and `LockedAlarmService` rings it on the lock screen with Stop/Snooze. Tracking needs the database, so it resumes only after unlock (`BOOT_COMPLETED`); a Stop on the lock screen ends the night at that time. |
 | D11 | Launcher shortcuts | Dynamic shortcuts (`ShortcutManagerCompat`), so they follow the debug/release application id. |
 | D12 | Bundled content | Alarm tones and sleep-aid noises are synthesised at run time by `core/sound/Synth.kt` (self-generated, GPL-3.0 with the code). No third-party audio is bundled. |
+| D13 | Commands to the tracking service | Delivered in-process to the running service; `startForegroundService` only when it isn't running. A running service never repeats `startForeground` from the background, because on Android 14+ the microphone type would be refused. Notification buttons use a broadcast receiver. |
+| D14 | Microphone after a background restart | The service restarts as special use, with motion only (02 §6.1). When any Lunora activity is visible, it sends "maintain" from the UI. The service then adds the microphone type, resumes audio, and stops the motion fallback in microphone mode. |
+| D15 | Session start methods | Stored as `button`, `reminder`, `shortcutAlarm` and `shortcutNoAlarm` (the spec's "notification", "shortcut-alarm" and "shortcut-analysis"). |
