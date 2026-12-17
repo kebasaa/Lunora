@@ -86,6 +86,7 @@ fun SleepScreen(modifier: Modifier, openSleepAid: () -> Unit) {
 
     fun doStart() {
         save()
+        io.github.kebasaa.lunora.weather.WeatherFetch.rememberPosition(c, s)
         val alarm = if (type == AlarmType.NONE) null else nextAlarmMs(minutes)
         val notes = app.pendingNotes.toLongArray()
         TrackingService.start(c, alarm, app.pendingStartMethod, notes)

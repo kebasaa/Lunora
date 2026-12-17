@@ -42,7 +42,8 @@ class DeviceReadinessTest {
             "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
             "android.permission.WAKE_LOCK", "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.health.WRITE_SLEEP",
         ).forEach { assertTrue(it, it in perms) }
-        assertFalse("no network", "android.permission.INTERNET" in perms)
+        assertFalse("no precise location", "android.permission.ACCESS_FINE_LOCATION" in perms)
+        assertFalse("no background location", "android.permission.ACCESS_BACKGROUND_LOCATION" in perms)
 
         val tracking = pm.getServiceInfo(ComponentName(c, "io.github.kebasaa.lunora.tracking.TrackingService"), 0)
         assertTrue(tracking.foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0)

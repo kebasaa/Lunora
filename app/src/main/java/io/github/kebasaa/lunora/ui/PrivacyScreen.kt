@@ -30,7 +30,10 @@ fun PrivacyScreen(onBack: () -> Unit) {
 
 private val PRIVACY = listOf(
     "Everything stays on your phone" to
-        "Lunora has no account, no server and no internet access. Your nights, notes, sound clips and settings are stored only in the app's private storage.",
+        "Lunora has no account and no server. Your nights, notes, sound clips and settings are stored only in the app's private storage.",
+    "Weather (off unless you turn it on)" to
+        "If you turn weather on, Lunora remembers your approximate position (rounded to about 1 km) when a night starts. After the night it sends that rounded position, " +
+            "and nothing else, to open-meteo.com to get the night's weather. The phone's geocoder may turn the position into a city name. Without weather, Lunora never uses the internet.",
     "Microphone and motion sensor" to
         "While a night is being tracked, Lunora listens through the microphone and/or reads the motion sensor to notice movement, snoring and other sounds. " +
             "Audio is analysed on the phone as it arrives. Short clips are kept only if you turned clip recording on, and you can delete them at any time.",

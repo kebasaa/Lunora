@@ -158,6 +158,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("weather", false)
         set(v) = put { putBoolean("weather", v) }
     /** "auto", "C" or "F". */
+    /** Last coarse position for the weather lookup, "lat,lon" with 2 decimals. */
+    var lastLatLon: String?
+        get() = prefs.getString("lastLatLon", null)
+        set(v) = put { putString("lastLatLon", v) }
+
     var temperatureUnit: String
         get() = str("temperatureUnit", "auto")
         set(v) = put { putString("temperatureUnit", v) }

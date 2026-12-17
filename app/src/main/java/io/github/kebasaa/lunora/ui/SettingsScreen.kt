@@ -189,6 +189,17 @@ fun SettingsScreen(modifier: Modifier) {
             SwitchRow("Weekly report notification", s.weeklyReportNotification) { s.weeklyReportNotification = it; app.repo.scheduleWeeklyReport() }
             NotesEditor()
         }
+        Section("Weather") {
+            val locPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+                s.weather = ok
+                message = if (ok) "Weather is on. Lunora notes your rough position (about 1 km) when a night starts, and asks open-meteo.com for that night's weather after it ends."
+                else "Weather needs the approximate location permission."
+            }
+            SwitchRow("Add the night's weather", s.weather, "Uses the internet once per night (open-meteo.com) and your approximate location") { on ->
+                if (on && !io.github.kebasaa.lunora.weather.WeatherFetch.hasPermission(c)) locPermission.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                else s.weather = on
+            }
+        }
         Section("Health Connect") {
             if (!HealthSync.available(c)) Text("Health Connect isn't available on this phone.")
             else {

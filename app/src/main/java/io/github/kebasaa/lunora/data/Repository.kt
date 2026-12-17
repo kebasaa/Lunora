@@ -46,6 +46,12 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
 
     suspend fun finishSession(id: String, keep: Boolean) {
         if (!keep) { deleteSession(id); return }
+        // 02 §5.2 step 1: weather for the night, if enabled (one request, after the night).
+        if (settings.weather) db.sessions().get(id)?.let { s ->
+            io.github.kebasaa.lunora.weather.WeatherFetch.fetch(c, settings, s.startMs, s.endMs ?: return@let)?.let { (w, l) ->
+                db.sessions().upsert(s.copy(weatherJson = w, locationJson = l ?: s.locationJson))
+            }
+        }
         analyze(id)
         applyClipRetention()
         io.launch { runCatching { HealthSync(c).writeSession(id) } }
@@ -206,6 +212,17 @@ fun SessionEntity.toRecord() = NightRecord(
     snoreS = snoreTime, coughs = coughCount, noiseDb = noiseMedianDb?.toDouble(), lightLux = lightMedianLux?.toDouble(),
     breathingBpm = breathingMedianBpm?.toDouble(), steps = steps, mood = mood, goalStatus = goalStatus, consistency = consistency?.toDouble(),
     fellAsleepMs = latency?.let { startMs + it * 1000L } ?: startMs, deviceId = deviceId, source = movementSource,
+    weatherType = weatherJson?.let { w ->
+        runCatching {
+            val o = kotlinx.serialization.json.Json.parseToJsonElement(w) as kotlinx.serialization.json.JsonObject
+            ((o["night"] ?: o["morning"]) as? kotlinx.serialization.json.JsonObject)?.get("type")?.let { (it as kotlinx.serialization.json.JsonPrimitive).content }
+        }.getOrNull()
+    },
+    city = locationJson?.let { l ->
+        runCatching {
+            ((kotlinx.serialization.json.Json.parseToJsonElement(l) as kotlinx.serialization.json.JsonObject)["city"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        }.getOrNull()
+    },
 )
 
 /** Local start date-time in the session's zone. */

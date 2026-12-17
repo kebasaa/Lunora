@@ -120,7 +120,10 @@ fun StatsScreen(modifier: Modifier, open: (String) -> Unit) {
 
 @Composable
 private fun ImpactSection(title: String, nights: List<NightRecord>, notes: Map<String, Set<String>>, metric: (NightRecord) -> Double?) {
-    val (up, down) = Stats.impact(nights, { notes[it.id] ?: emptySet() }, metric)
+    // 06 §11.5: notes, weather and place.
+    val (up, down) = Stats.impact(nights, { n ->
+        (notes[n.id] ?: emptySet()) + setOfNotNull(n.weatherType?.let { "Weather: " + it.replace('_', ' ') }, n.city?.let { "In $it" })
+    }, metric)
     if (up.isEmpty() && down.isEmpty()) return
     Section(title) {
         Text("Associations from your own nights, not causes. Each needs at least 3 nights with and without the note.",

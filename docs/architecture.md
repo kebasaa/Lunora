@@ -14,7 +14,7 @@
 | Build | Gradle 8.14 wrapper, AGP 8.10, GitHub Actions | Built only in CI. |
 
 Every dependency is Apache-2.0 or MIT/BSD and GPL-3.0 compatible. There is no Google Play Services, Firebase, analytics,
-ads, billing, accounts or network access; the app has no INTERNET permission. `dependenciesInfo` is excluded from the APK so
+ads, billing or accounts. The only network use is the opt-in weather lookup: one request per night to open-meteo.com (no key), carrying a position rounded to about 1 km. `dependenciesInfo` is excluded from the APK so
 F-Droid can build it reproducibly.
 
 ## Modules
