@@ -1,6 +1,10 @@
 package io.github.kebasaa.lunora
 
 import android.app.Application
+import android.content.Intent
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import io.github.kebasaa.lunora.data.LunoraDb
 import io.github.kebasaa.lunora.data.Repository
 import io.github.kebasaa.lunora.data.Settings
@@ -17,16 +21,33 @@ class LunoraApp : Application() {
     val repo by lazy { Repository(this, db, settings) }
     val tracking = TrackingState()
     /** Optional open sound classifier; null = DSP only. */
+    /** Set by deep links / shortcuts for the next start. */
+    var pendingStartMethod: String = "button"
+    var autoStart = false
+    val pendingNotes = ArrayList<Long>()
     var classifier: io.github.kebasaa.lunora.core.audio.ChunkClassifier? = null
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         Notifications.createChannels(this)
+        publishShortcuts()
         appScope.launch {
             repo.seedNotes()
             repo.applyClipRetention()
         }
+    }
+
+    private fun publishShortcuts() = runCatching {
+        fun sc(id: String, label: Int, action: String) = ShortcutInfoCompat.Builder(this, id)
+            .setShortLabel(getString(label))
+            .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher))
+            .setIntent(Intent(this, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            .build()
+        ShortcutManagerCompat.setDynamicShortcuts(this, listOf(
+            sc("alarm", R.string.shortcut_alarm, MainActivity.ACTION_START_ALARM),
+            sc("no_alarm", R.string.shortcut_no_alarm, MainActivity.ACTION_START_NO_ALARM),
+        ))
     }
 
     companion object {

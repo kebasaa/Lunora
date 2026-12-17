@@ -1,4 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lunora</string>
+    <string name="channel_tracking">Night tracking</string>
+    <string name="channel_alarm">Alarm</string>
+    <string name="channel_reminder">Bedtime reminder</string>
+    <string name="channel_report">Weekly report</string>
+    <string name="channel_sleep_aid">Sleep sounds</string>
+    <string name="channel_warning">Problems</string>
+    <string name="tracking_in_progress">Listening to your night</string>
+    <string name="action_stop_tracking">End night</string>
+    <string name="action_snooze">Snooze</string>
+    <string name="action_stop_alarm">I\'m up</string>
+    <string name="action_stop">Stop</string>
+    <string name="alarm_ringing">Good morning</string>
+    <string name="alarm_ringing_text">Time to get up</string>
+    <string name="alarm_snoozed">Snoozing</string>
+    <string name="alarm_snoozed_until">Ringing again at %1$s</string>
+    <string name="reminder_title">Wind down soon</string>
+    <string name="reminder_text">Your goal is to be up at %1$s. Tap to start the night.</string>
+    <string name="interrupted_title">Night tracking was interrupted</string>
+    <string name="interrupted_text">Your alarm is still set. Tap to open Lunora so it can listen again.</string>
+    <string name="mic_problem_title">The microphone is silent</string>
+    <string name="mic_problem_text">Lunora has not heard any audio for a while. Another app may be using the microphone.</string>
+    <string name="alarm_failed_title">Last night\'s alarm did not ring</string>
+    <string name="alarm_failed_text">The phone may have stopped Lunora in the background. Check battery optimisation in Settings.</string>
+    <string name="report_ready_title">Your week in sleep</string>
+    <string name="report_ready_text">%1$d nights recorded. Tap to see how your week went.</string>
+    <string name="sleep_aid">Sleep sounds</string>
+    <string name="sleep_aid_playing">Playing a sleep sound</string>
+    <string name="aid_rain">Soft rain</string>
+    <string name="aid_ocean">Ocean waves</string>
+    <string name="aid_fan">Fan hum</string>
+    <string name="aid_white">White noise</string>
+    <string name="aid_pink">Pink noise</string>
+    <string name="aid_brown">Brown noise</string>
+    <string name="shortcut_alarm">Sleep with alarm</string>
+    <string name="shortcut_no_alarm">Sleep without alarm</string>
+    <string name="fgs_special_use">Sleep analysis from motion while the phone lies on the bed</string>
 </resources>
