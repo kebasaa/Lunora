@@ -38,6 +38,10 @@ class LunoraApp : Application() {
         if (io.github.kebasaa.lunora.data.DirectBoot.unlocked(this)) appScope.launch {
             repo.seedNotes()
             repo.applyClipRetention()
+            if (settings.analysisCheckedFor != BuildConfig.VERSION_CODE) {
+                repo.repairOutdated()
+                settings.analysisCheckedFor = BuildConfig.VERSION_CODE
+            }
         }
     }
 

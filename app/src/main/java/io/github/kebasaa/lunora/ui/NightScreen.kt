@@ -125,12 +125,56 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
         }
     }
 
+    // 02 §3.3 low battery: dialog → after 60 s still unplugged, a full-screen nag with a short sound until power is connected.
+    var acknowledged by remember { mutableStateOf(0L) }
+    var nag by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context, i: android.content.Intent) {
+                when (i.action) {
+                    android.content.Intent.ACTION_POWER_CONNECTED -> { battery = false; nag = false; acknowledged = 0L }
+                    else -> if (s.lowBatteryWarning && batteryLow(c)) battery = true
+                }
+            }
+        }
+        val f = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_BATTERY_LOW); addAction(android.content.Intent.ACTION_POWER_DISCONNECTED)
+            addAction(android.content.Intent.ACTION_POWER_CONNECTED)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(c, r, f, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { c.unregisterReceiver(r) } }
+    }
+    LaunchedEffect(acknowledged) {
+        if (acknowledged == 0L) return@LaunchedEffect
+        delay(60_000)
+        if (batteryLow(c)) nag = true
+    }
+    LaunchedEffect(nag) {
+        if (!nag) return@LaunchedEffect
+        val tone = runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, 80) }.getOrNull()
+        try {
+            while (nag && batteryLow(c)) { tone?.startTone(android.media.ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 600); delay(5_000) }
+            nag = false
+        } finally { tone?.release() }
+    }
     if (battery) AlertDialog(
-        onDismissRequest = { battery = false },
+        onDismissRequest = { battery = false; acknowledged = System.currentTimeMillis() },
         title = { Text("Battery is low") },
         text = { Text("Plug the phone in so Lunora can last the night and the alarm can ring.") },
-        confirmButton = { TextButton(onClick = { battery = false }) { Text("OK") } },
+        confirmButton = { TextButton(onClick = { battery = false; acknowledged = System.currentTimeMillis() }) { Text("OK") } },
     )
+    if (nag) androidx.compose.ui.window.Dialog(
+        onDismissRequest = {},
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF7A1F1F)), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Plug in the charger", style = MaterialTheme.typography.headlineMedium, color = androidx.compose.ui.graphics.Color.White)
+                Text("The battery may not last until the alarm.", color = androidx.compose.ui.graphics.Color.White)
+                TextButton(onClick = { nag = false }) { Text("Continue without charging", color = androidx.compose.ui.graphics.Color.White) }
+            }
+        }
+    }
     if (change) {
         val st = rememberTimePickerState(s.alarmMinutes / 60, s.alarmMinutes % 60, use24h(c))
         AlertDialog(

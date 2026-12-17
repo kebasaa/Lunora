@@ -200,6 +200,10 @@ class Settings(context: Context) {
     var storageWarningDismissed: Boolean
         get() = prefs.getBoolean("storageWarningDismissed", false)
         set(v) = put { putBoolean("storageWarningDismissed", v) }
+    var analysisCheckedFor: Int
+        get() = prefs.getInt("analysisCheckedFor", 0)
+        set(v) = put { putInt("analysisCheckedFor", v) }
+
     var killedSessions: Int
         get() = prefs.getInt("killedSessions", 0)
         set(v) = put { putInt("killedSessions", v) }

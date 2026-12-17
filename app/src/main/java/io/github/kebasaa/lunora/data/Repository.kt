@@ -57,6 +57,12 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         io.launch { runCatching { HealthSync(c).writeSession(id) } }
     }
 
+    /** 02 §6.3: re-analyse nights stored by an older analysis version (runs once per upgrade). */
+    suspend fun repairOutdated() {
+        val current = setOf(LegacyTimeline.VERSION, HeuristicStager.VERSION)
+        db.sessions().allStopped().filter { it.endMs != null && it.analysisVersion !in current }.forEach { runCatching { analyze(it.id) } }
+    }
+
     /** (Re-)analyse a stopped night from its stored events (04, 06). */
     suspend fun analyze(id: String) {
         val dao = db.sessions()
