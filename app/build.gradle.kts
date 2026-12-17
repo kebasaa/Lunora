@@ -88,5 +88,6 @@ dependencies {
     implementation(libs.datastore.preferences)
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
+    implementation(libs.health.connect)
     testImplementation(libs.junit)
 }

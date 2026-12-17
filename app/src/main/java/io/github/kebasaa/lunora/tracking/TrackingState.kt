@@ -1,0 +1,61 @@
+package io.github.kebasaa.lunora.tracking
+
+import android.content.Context
+import io.github.kebasaa.lunora.core.alarm.AlarmData
+import io.github.kebasaa.lunora.core.alarm.AlarmState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/** Live state of the running night, observed by the UI. */
+class TrackingState {
+    data class Live(
+        val sessionId: String,
+        val startMs: Long,
+        val alarm: AlarmData?,
+        val source: String,
+        val micOk: Boolean = true,
+        val movements: Int = 0,
+        val snores: Int = 0,
+        val levelDb: Float = 0f,
+        val lastEndedValid: Boolean? = null,
+    ) {
+        val ringing get() = alarm?.state == AlarmState.FIRED
+        val snoozed get() = alarm?.state == AlarmState.SNOOZED
+    }
+
+    private val _live = MutableStateFlow<Live?>(null)
+    val live: StateFlow<Live?> = _live
+    /** Session id of the last night that ended (valid ones only), for the morning prompts. */
+    val ended = MutableStateFlow<String?>(null)
+
+    fun set(l: Live?) { _live.value = l }
+    fun update(f: (Live) -> Live) { _live.value?.let { _live.value = f(it) } }
+}
+
+/** Recovery record (02 §4.2, §6): enough to rebuild the session after process death. */
+@Serializable
+data class Recovery(
+    val sessionId: String,
+    val startMs: Long,
+    val zone: String,
+    val source: String,
+    val alarm: AlarmData? = null,
+    /** Local wall-clock alarm (ISO date-time) for time-zone changes. */
+    val alarmLocal: String? = null,
+    val lastAliveMs: Long = 0,
+    val crashMs: Long? = null,
+    val crashed: Boolean = false,
+    val notes: List<Long> = emptyList(),
+)
+
+class RecoveryStore(c: Context) {
+    private val prefs = c.getSharedPreferences("recovery", Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun load(): Recovery? = prefs.getString("rec", null)?.let { runCatching { json.decodeFromString<Recovery>(it) }.getOrNull() }
+    fun save(r: Recovery) = prefs.edit().putString("rec", json.encodeToString(r)).commit()
+    fun clear() = prefs.edit().remove("rec").commit()
+}

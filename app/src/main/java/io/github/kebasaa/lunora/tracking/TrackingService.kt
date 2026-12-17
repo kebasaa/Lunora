@@ -1,0 +1,652 @@
+package io.github.kebasaa.lunora.tracking
+
+import android.Manifest
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.StatFs
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import io.github.kebasaa.lunora.LunoraApp
+import io.github.kebasaa.lunora.Notifications
+import io.github.kebasaa.lunora.R
+import io.github.kebasaa.lunora.alarm.AlarmRingActivity
+import io.github.kebasaa.lunora.alarm.AlarmRinger
+import io.github.kebasaa.lunora.alarm.AlarmScheduler
+import io.github.kebasaa.lunora.core.alarm.AlarmData
+import io.github.kebasaa.lunora.core.alarm.AlarmEffect
+import io.github.kebasaa.lunora.core.alarm.AlarmMachine
+import io.github.kebasaa.lunora.core.alarm.AlarmState
+import io.github.kebasaa.lunora.core.alarm.AutoStopPolicy
+import io.github.kebasaa.lunora.core.alarm.FireReason
+import io.github.kebasaa.lunora.core.alarm.MovementEvent
+import io.github.kebasaa.lunora.core.alarm.SmartWakeRule
+import io.github.kebasaa.lunora.core.alarm.WallClock
+import io.github.kebasaa.lunora.core.analysis.AccelMovementDetector
+import io.github.kebasaa.lunora.core.audio.AudioHealth
+import io.github.kebasaa.lunora.core.audio.BreathingRate
+import io.github.kebasaa.lunora.core.audio.LevelStats
+import io.github.kebasaa.lunora.core.audio.NightPipeline
+import io.github.kebasaa.lunora.core.audio.PipelineListener
+import io.github.kebasaa.lunora.core.audio.SoundClass
+import io.github.kebasaa.lunora.core.audio.SoundEvent
+import io.github.kebasaa.lunora.data.ClipEntity
+import io.github.kebasaa.lunora.data.ClipRetention
+import io.github.kebasaa.lunora.data.EventEntity
+import io.github.kebasaa.lunora.data.MovementSourceSetting
+import io.github.kebasaa.lunora.data.SessionEntity
+import io.github.kebasaa.lunora.data.SessionNoteEntity
+import io.github.kebasaa.lunora.data.SoundEventEntity
+import io.github.kebasaa.lunora.sleepaid.SleepAid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.DateFormat
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.Date
+import java.util.UUID
+import java.util.concurrent.Executors
+
+/**
+ * The overnight foreground service (02 §4): records audio and motion, runs the analysis and owns the alarm.
+ * All session state is touched only on [worker], a single thread.
+ */
+class TrackingService : Service() {
+    companion object {
+        const val ACTION_START = "start"
+        const val ACTION_MAINTAIN = "maintain"
+        const val ACTION_ALARM = "alarm"
+        const val ACTION_SNOOZE = "snooze"
+        const val ACTION_STOP = "stop"
+        const val ACTION_STOP_SOUND = "stop_sound"
+        const val ACTION_RESTORE = "restore"
+        const val ACTION_TIME_CHANGED = "time_changed"
+        const val ACTION_RESCHEDULE = "reschedule"
+        const val EXTRA_ARG = "arg"
+        const val EXTRA_ALARM_MS = "alarm_ms"
+        const val EXTRA_METHOD = "method"
+        const val EXTRA_NOTES = "notes"
+        const val MIN_FREE_BYTES = 50L * 1024 * 1024
+
+        fun send(c: Context, action: String, arg: Int = 0) {
+            runCatching {
+                ContextCompat.startForegroundService(c, Intent(c, TrackingService::class.java).setAction(action).putExtra(EXTRA_ARG, arg))
+            }
+        }
+
+        /** Start a night from the foreground (required for the microphone). [alarmAtMs] null = no alarm. */
+        fun start(c: Context, alarmAtMs: Long?, method: String, notes: LongArray) {
+            ContextCompat.startForegroundService(
+                c,
+                Intent(c, TrackingService::class.java).setAction(ACTION_START)
+                    .putExtra(EXTRA_ALARM_MS, alarmAtMs ?: -1L).putExtra(EXTRA_METHOD, method).putExtra(EXTRA_NOTES, notes),
+            )
+        }
+
+        fun reschedule(c: Context, alarmAtMs: Long) {
+            ContextCompat.startForegroundService(
+                c, Intent(c, TrackingService::class.java).setAction(ACTION_RESCHEDULE).putExtra(EXTRA_ALARM_MS, alarmAtMs),
+            )
+        }
+    }
+
+    private val app get() = application as LunoraApp
+    private val settings get() = app.settings
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "lunora-session") }.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + worker)
+    private lateinit var wakeLock: PowerManager.WakeLock
+    private lateinit var store: RecoveryStore
+    private lateinit var ringer: AlarmRinger
+
+    private var rec: Recovery? = null
+    private var alarm: AlarmData? = null
+    private var rule: SmartWakeRule? = null
+    private var pipeline: NightPipeline? = null
+    private var audio: AudioCapture? = null
+    private var accel: AccelCapture? = null
+    private var accelDetector: AccelMovementDetector? = null
+    private var lightListener: SensorEventListener? = null
+    private var micActive = false
+    private val pending = ArrayList<EventEntity>()
+    private val soundPending = ArrayList<SoundEventEntity>()
+    private var lastMovementMs = 0L
+    private var ringingSince = 0L
+    private var lightPeak = -1f
+    private var freeSpaceOk = true
+    private var loops: Job? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        store = RecoveryStore(this)
+        wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lunora:tracking")
+        wakeLock.acquire(54_000_000L)
+        ringer = AlarmRinger(this, settings) { send(this, ACTION_SNOOZE) }
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { store.load()?.let { store.save(it.copy(crashMs = System.currentTimeMillis(), crashed = true)) } }
+            prev?.uncaughtException(t, e)
+        }
+    }
+
+    private fun hasMic() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun goForeground(wantMic: Boolean) {
+        val n = Notifications.tracking(this, getString(R.string.tracking_in_progress))
+        val type = when {
+            Build.VERSION.SDK_INT >= 30 && wantMic -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            else -> 0
+        }
+        try {
+            ServiceCompat.startForeground(this, Notifications.ID_TRACKING, n, type)
+        } catch (e: Exception) {
+            // Microphone FGS not allowed from the background: fall back to special use (02 §6.1).
+            val fallback = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+            ServiceCompat.startForeground(this, Notifications.ID_TRACKING, n, fallback)
+            micAllowedThisStart = false
+            return
+        }
+        micAllowedThisStart = wantMic
+    }
+
+    private var micAllowedThisStart = false
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action ?: ACTION_MAINTAIN
+        val source = settings.movementSource
+        val wantMic = hasMic() && source != MovementSourceSetting.ACCELEROMETER &&
+            (action == ACTION_START || micActive)
+        goForeground(wantMic)
+        scope.launch {
+            when (action) {
+                ACTION_START -> startSession(
+                    intent!!.getLongExtra(EXTRA_ALARM_MS, -1L).takeIf { it > 0 },
+                    intent.getStringExtra(EXTRA_METHOD) ?: "button",
+                    intent.getLongArrayExtra(EXTRA_NOTES) ?: LongArray(0),
+                )
+                ACTION_ALARM -> { ensureRestored(); onAlarm(intent!!.getIntExtra(EXTRA_ARG, -1)) }
+                ACTION_SNOOZE -> { ensureRestored(); snooze() }
+                ACTION_STOP -> { ensureRestored(); stopFromUser() }
+                ACTION_STOP_SOUND -> ringer.stopSoundOnly()
+                ACTION_TIME_CHANGED -> { ensureRestored(); timeChanged() }
+                ACTION_RESCHEDULE -> { ensureRestored(); reschedule(intent!!.getLongExtra(EXTRA_ALARM_MS, -1)) }
+                ACTION_RESTORE -> ensureRestored(updated = intent?.getIntExtra(EXTRA_ARG, 0) == 1)
+                else -> ensureRestored()
+            }
+            if (rec == null) shutdown()
+        }
+        return START_STICKY
+    }
+
+    // ---------------------------------------------------------------- session start / restore
+
+    private suspend fun startSession(alarmAt: Long?, method: String, notes: LongArray) {
+        if (rec != null) return
+        if (store.load() != null) { ensureRestored(); return }
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val src = sourceName()
+        val a = alarmAt?.let {
+            AlarmData.create(it, now, if (settings.alarmType == io.github.kebasaa.lunora.core.alarm.AlarmType.SMART) settings.windowSeconds else 0,
+                settings.snoozeMode, settings.regularSnoozeSeconds)
+        }
+        val id = UUID.randomUUID().toString()
+        val r = Recovery(
+            id, now, zone.id, src, a, a?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it.setTime), zone).toString() },
+            lastAliveMs = now, notes = notes.toList(),
+        )
+        withContext(Dispatchers.IO) {
+            app.db.sessions().upsert(
+                SessionEntity(
+                    id = id, startMs = now, timeZone = zone.id, startMethod = method, movementSource = src,
+                    alarmMode = if (a == null) "none" else if (a.plan.hasWindow) "smart" else "regular",
+                    alarmTimeMs = a?.setTime, windowStartMs = a?.windowStart?.takeIf { a.plan.hasWindow }, windowEndMs = a?.windowEnd?.takeIf { a.plan.hasWindow },
+                    levelOffsetDb = 7.19f + settings.micGainDb, calibrated = settings.micGainDb != 0f,
+                    snoreDetection = settings.soundDetection && src != "accelerometer", deviceId = settings.deviceId,
+                    audioSource = if (src == "accelerometer") null else "voice_recognition",
+                ),
+            )
+            if (notes.isNotEmpty()) app.db.notes().link(notes.map { SessionNoteEntity(id, it) })
+        }
+        rec = r
+        store.save(r)
+        event(now, "sessionStart", meta = "{\"method\":\"$method\",\"device\":\"${Build.MANUFACTURER} ${Build.MODEL}\"}")
+        if (a != null) setupAlarm(a, now, fresh = true)
+        startAnalysis(now)
+        if (settings.sleepAidWithSession && settings.sleepAidSound != null) SleepAid.start(this, settings.sleepAidSound!!, settings.sleepAidTimer)
+        publish()
+    }
+
+    private fun sourceName(): String = when {
+        !hasMic() -> "accelerometer"
+        settings.movementSource == MovementSourceSetting.ACCELEROMETER -> "accelerometer"
+        settings.movementSource == MovementSourceSetting.HYBRID -> "hybrid"
+        else -> "microphone"
+    }
+
+    /** Rebuild the session after process death (02 §6.2). */
+    private suspend fun ensureRestored(updated: Boolean = false) {
+        if (rec != null) { maintain(); return }
+        val r = store.load() ?: return
+        val now = System.currentTimeMillis()
+        when {
+            r.crashMs != null -> {
+                event(r.crashMs, "processKilled", value = if (r.crashed) 1f else 0f)
+                event(now, "sessionRestored", value = ((now - r.crashMs) / 1000).toFloat())
+            }
+            r.lastAliveMs != 0L -> {
+                event(r.lastAliveMs, "processKilled", value = 0f)
+                event(now, "sessionRestored", value = ((now - r.lastAliveMs) / 1000).toFloat())
+            }
+            else -> { event(now, "processKilled", value = 0f); event(now, "sessionRestored", value = 0f) }
+        }
+        if (updated) event(now, "appUpdated")
+        settings.killedSessions = settings.killedSessions + 1
+        rec = r.copy(crashMs = null, crashed = false, lastAliveMs = now)
+        store.save(rec!!)
+        r.alarm?.let { a ->
+            if (a.state == AlarmState.FIRED) { alarm = a.copy(state = AlarmState.SNOOZED); fire(FireReason.DEADLINE) }
+            else setupAlarm(a, now, fresh = false)
+        }
+        startAnalysis(r.startMs)
+        if (r.source != "accelerometer" && !micActive) {
+            Notifications.simple(this, Notifications.CH_WARNING, Notifications.ID_INTERRUPTED,
+                getString(R.string.interrupted_title), getString(R.string.interrupted_text), route = "night")
+        }
+        publish()
+    }
+
+    private fun maintain() {
+        if (pipeline == null && accel == null) rec?.let { startAnalysis(it.startMs) }
+        AlarmScheduler.keepAlive(this)
+    }
+
+    private fun startAnalysis(sessionStart: Long) {
+        val r = rec ?: return
+        val sm = getSystemService(SensorManager::class.java)
+        if (r.source != "accelerometer" && hasMic() && micAllowedThisStart && pipeline == null) {
+            val p = NightPipeline(
+                sessionStart, 7.19 + settings.micGainDb, listener,
+                classifier = app.classifier,
+                clipsAllowed = { t -> clipsAllowed(t, sessionStart) },
+                isAsleep = { t -> t - sessionStart > 20 * 60_000 && t - lastMovementMs > 5 * 60_000 },
+                sleepAidActive = { SleepAid.playing },
+            )
+            val cap = AudioCapture { x, n, s, e -> p.frame(x, n, s, e) }
+            if (cap.start()) { pipeline = p; audio = cap; micActive = true }
+        }
+        val needAccel = r.source == "accelerometer" || r.source == "hybrid" || !micActive
+        if (needAccel && accel == null && sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null) {
+            val det = AccelMovementDetector(settings.accelCalibration?.toDouble())
+            accelDetector = det
+            accel = AccelCapture(sm, { x, y, z, t ->
+                det.push(x, y, z, t)?.let { ev -> scope.launch { onLiveMovement(ev, "accel") } }
+            }, { msg -> scope.launch { event(System.currentTimeMillis(), "sensorError", meta = "\"$msg\"") } }).also { it.start() }
+        }
+        startLight(sm)
+        loops?.cancel()
+        loops = scope.launch { periodic() }
+        AlarmScheduler.keepAlive(this)
+    }
+
+    private fun startLight(sm: SensorManager) {
+        if (lightListener != null) return
+        val s = sm.getDefaultSensor(Sensor.TYPE_LIGHT) ?: return
+        val l = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) { if (e.values[0] > lightPeak) lightPeak = e.values[0] }
+            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+        }
+        sm.registerListener(l, s, SensorManager.SENSOR_DELAY_NORMAL)
+        lightListener = l
+    }
+
+    private fun clipsAllowed(t: Long, start: Long): Boolean =
+        settings.soundDetection && settings.clipRetention != ClipRetention.NEVER &&
+            t - start >= settings.clipDelayMinutes * 60_000L && !SleepAid.playing && freeSpaceOk
+
+    /** Heartbeat, event flush, keep-alive, battery, light and free-space checks. */
+    private suspend fun periodic() {
+        var tick = 0L
+        while (scope.isActive && rec != null) {
+            delay(5_000)
+            tick++
+            flush()
+            val now = System.currentTimeMillis()
+            if (tick % 6 == 0L) rec?.let { r -> rec = r.copy(lastAliveMs = now, alarm = alarm); store.save(rec!!) }
+            if (tick % 60 == 0L) {
+                AlarmScheduler.keepAlive(this)
+                val bm = getSystemService(BatteryManager::class.java)
+                event(now, "battery", value = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).toFloat(),
+                    meta = if (bm.isCharging) "\"charging\"" else null)
+                freeSpaceOk = StatFs(filesDir.absolutePath).availableBytes >= MIN_FREE_BYTES
+                pipeline?.health?.let { h ->
+                    val since = h.unhealthySinceMs
+                    if (since != null && now - since > 5 * 60_000) {
+                        Notifications.simple(this, Notifications.CH_WARNING, Notifications.ID_MIC,
+                            getString(R.string.mic_problem_title), getString(R.string.mic_problem_text), route = "night")
+                    }
+                }
+            }
+            if (tick % 180 == 0L && lightPeak >= 0) { event(now, "light15min", value = lightPeak); lightPeak = -1f }
+            if (alarm?.state == AlarmState.FIRED) {
+                val policy = AutoStopPolicy(settings.autoSnoozeMinutes * 60_000L)
+                when (policy.check(ringingSince, now, alarm!!.autoSnoozeCount)) {
+                    AutoStopPolicy.Action.AUTO_SNOOZE -> apply(AlarmMachine.snooze(alarm!!, now, auto = true))
+                    AutoStopPolicy.Action.STOP -> stopFromUser()
+                    AutoStopPolicy.Action.NONE -> Unit
+                }
+            }
+            publish()
+        }
+    }
+
+    // ---------------------------------------------------------------- live analysis
+
+    private val listener = object : PipelineListener {
+        override fun onMovement(e: MovementEvent, sound: SoundEvent) { scope.launch { onLiveMovement(e, "mic") } }
+        override fun onSoundEvent(e: SoundEvent) {
+            scope.launch {
+                if (e.cls == SoundClass.MOVEMENT) return@launch
+                soundPending += SoundEventEntity(0, rec?.sessionId ?: return@launch, e.startMs, e.endMs, e.cls.name, e.meanConf.toFloat(), e.score.toFloat(), e.detector)
+                if (e.cls == SoundClass.SNORING) app.tracking.update { it.copy(snores = it.snores + 1) }
+            }
+        }
+        override fun onLevelBlock(b: LevelStats.Block) {
+            scope.launch {
+                event(b.endMs, "noise5min", value = b.median.toFloat(), meta = b.loud.toString())
+                app.tracking.update { it.copy(levelDb = b.median.toFloat()) }
+            }
+        }
+        override fun onBreathing(timeMs: Long, estimate: BreathingRate.Estimate) {
+            scope.launch { event(timeMs, "breathing", value = estimate.bpm?.toFloat(), meta = estimate.confidence.toString()) }
+        }
+        override fun onHealth(state: AudioHealth.State, sinceMs: Long?) {
+            scope.launch {
+                event(sinceMs ?: System.currentTimeMillis(), "micHealth", meta = "\"${state.name.lowercase()}\"")
+                app.tracking.update { it.copy(micOk = state == AudioHealth.State.HEALTHY) }
+            }
+        }
+        override fun onClip(event: SoundEvent, rule: String, audio: FloatArray, onsetOffsetMs: Long) {
+            val sid = rec?.sessionId ?: return
+            if (event.cls.name !in settings.clipClasses && !(event.cls == SoundClass.SLEEP_TALKING && "TALKING" in settings.clipClasses)) return
+            scope.launch(Dispatchers.IO) { saveClip(sid, event, rule, audio, onsetOffsetMs) }
+        }
+    }
+
+    private suspend fun saveClip(sid: String, e: SoundEvent, rule: String, audio: FloatArray, onsetOffsetMs: Long) {
+        val id = UUID.randomUUID().toString()
+        val dir = File(filesDir, "clips/$sid")
+        val m4a = File(dir, "$id.m4a")
+        val wave = File(dir, "$id.wave")
+        runCatching { ClipWriter.write(audio, m4a, wave) }.onFailure { return }
+        val start = e.startMs - onsetOffsetMs
+        app.db.clips().upsert(
+            ClipEntity(id, sid, start, start + audio.size * 1000L / 44_100, e.cls.name, e.score.toFloat(), e.meanConf.toFloat(), rule,
+                io.github.kebasaa.lunora.core.audio.ClipAudio.playbackGain(audio), m4a.name, wave.name),
+        )
+    }
+
+    private fun onLiveMovement(e: MovementEvent, source: String) {
+        val r = rec ?: return
+        lastMovementMs = e.time
+        if (source == "mic") event(e.time, "movement", value = e.intensity.toFloat(), meta = "\"mic\"")
+        app.tracking.update { it.copy(movements = it.movements + 1) }
+        // In hybrid mode both sources feed the rule; in microphone mode only sound, in accelerometer mode only motion.
+        val feeds = r.source == "hybrid" || (r.source == "accelerometer") == (source == "accel") || !micActive
+        if (!feeds) return
+        val ru = rule ?: return
+        val a = alarm ?: return
+        if (a.state != AlarmState.TRACKED && a.state != AlarmState.INITIALIZED) return
+        ru.onMovement(e)?.let { reason -> fire(reason) }
+    }
+
+    // ---------------------------------------------------------------- alarm
+
+    private fun setupAlarm(a: AlarmData, now: Long, fresh: Boolean) {
+        val res = AlarmMachine.start(a, now)
+        alarm = res.alarm
+        rule = SmartWakeRule(rec!!.startMs, res.alarm.plan, res.alarm.windowSettingSeconds / 60.0)
+        if (!fresh) {
+            // Replay stored movements so the rule's movements-per-hour is right after a restart.
+            runBlocking(Dispatchers.IO) { app.db.sessions().events(rec!!.sessionId, listOf("movement", "movementDelayed")) }
+                .forEach { rule!!.record(MovementEvent(it.timeMs, (it.value ?: 0f).toDouble(), true, isDelayed = it.type == "movementDelayed")) }
+        }
+        effects(res.effects)
+        if (a.plan.hasWindow && a.windowStart <= now) onAlarm(AlarmScheduler.ARM)
+        if (now >= a.deadline) fire(FireReason.DEADLINE)
+        if (fresh) event(now, "alarmArmed", meta = "{\"set\":${a.setTime},\"deadline\":${a.deadline},\"windowStart\":${a.windowStart}}")
+    }
+
+    private fun onAlarm(purpose: Int) {
+        val a = alarm ?: return
+        val now = System.currentTimeMillis()
+        when (purpose) {
+            AlarmScheduler.ARM -> {
+                apply(AlarmMachine.arm(a))
+                rule?.arm(now)
+                event(now, "movementMonitorStarted", value = if (rule?.verySensitive == true) 1f else 0f)
+            }
+            AlarmScheduler.DEADLINE -> fire(FireReason.DEADLINE)
+            AlarmScheduler.NO_SNOOZE -> apply(AlarmMachine.noSnooze(a))
+            AlarmScheduler.SNOOZE_END -> fire(FireReason.SNOOZE_END)
+            AlarmScheduler.KEEP_ALIVE -> AlarmScheduler.keepAlive(this)
+        }
+        publish()
+    }
+
+    private fun fire(reason: FireReason) {
+        val a = alarm ?: return
+        val now = System.currentTimeMillis()
+        val res = AlarmMachine.fire(a, now, reason)
+        if (res.effects.isEmpty()) return
+        ringingSince = now
+        event(now, "alarmFired", meta = "\"${reason.name}\"")
+        apply(res)
+    }
+
+    private fun snooze() {
+        val a = alarm ?: return
+        val res = AlarmMachine.snooze(a, System.currentTimeMillis())
+        if (res.alarm.state == AlarmState.SNOOZED && a.state != AlarmState.SNOOZED) event(System.currentTimeMillis(), "alarmSnoozed")
+        apply(res)
+        publish()
+    }
+
+    private fun apply(res: AlarmMachine.Result) {
+        alarm = res.alarm
+        rec = rec?.copy(alarm = res.alarm)?.also { store.save(it) }
+        effects(res.effects)
+    }
+
+    private fun effects(list: List<AlarmEffect>) {
+        val main = ContextCompat.getMainExecutor(this)
+        for (e in list) when (e) {
+            is AlarmEffect.ScheduleArm -> AlarmScheduler.setClock(this, AlarmScheduler.ARM, e.at)
+            is AlarmEffect.ScheduleDeadline -> AlarmScheduler.setClock(this, AlarmScheduler.DEADLINE, e.at)
+            is AlarmEffect.ScheduleNoSnooze -> AlarmScheduler.setClock(this, AlarmScheduler.NO_SNOOZE, e.at)
+            is AlarmEffect.ScheduleSnoozeEnd -> {
+                AlarmScheduler.setClock(this, AlarmScheduler.SNOOZE_END, e.at)
+                val t = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(e.at))
+                notifyRinging(snoozedUntil = t)
+            }
+            is AlarmEffect.StartRinging -> {
+                pipeline?.stopForAlarm()
+                main.execute { ringer.start() }
+                notifyRinging(null)
+                runCatching {
+                    startActivity(Intent(this, AlarmRingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                }
+            }
+            AlarmEffect.StopRinging -> main.execute { ringer.stop() }
+            AlarmEffect.NotPossibleFeedback -> main.execute { ringer.notPossible() }
+            AlarmEffect.CancelAll -> listOf(AlarmScheduler.ARM, AlarmScheduler.DEADLINE, AlarmScheduler.NO_SNOOZE, AlarmScheduler.SNOOZE_END)
+                .forEach { AlarmScheduler.cancel(this, it) }
+            AlarmEffect.EndSession -> Unit
+        }
+    }
+
+    private fun notifyRinging(snoozedUntil: String?) {
+        val a = alarm ?: return
+        val n = Notifications.ringing(this, a.canSnooze && a.strategy().canSnooze(System.currentTimeMillis()), snoozedUntil)
+        runCatching { androidx.core.app.NotificationManagerCompat.from(this).notify(Notifications.ID_TRACKING, n) }
+    }
+
+    private fun timeChanged() {
+        val r = rec ?: return
+        val a = alarm ?: return
+        if (a.state == AlarmState.FIRED || a.state == AlarmState.SNOOZED) return
+        val local = r.alarmLocal?.let(LocalDateTime::parse) ?: return
+        val newSet = WallClock.reanchor(local.toLocalDate(), local.toLocalTime(), ZoneId.systemDefault()).toEpochMilli()
+        shiftAlarm(newSet)
+    }
+
+    private fun reschedule(newSetMs: Long) {
+        if (newSetMs <= 0) return
+        val a = alarm
+        if (a == null) {
+            val now = System.currentTimeMillis()
+            setupAlarm(AlarmData.create(newSetMs, now, settings.windowSeconds, settings.snoozeMode, settings.regularSnoozeSeconds), now, fresh = true)
+        } else if (a.setTime != newSetMs) shiftAlarm(newSetMs)
+        rec = rec?.copy(alarmLocal = LocalDateTime.ofInstant(Instant.ofEpochMilli(newSetMs), ZoneId.systemDefault()).toString(), alarm = alarm)
+            ?.also { store.save(it) }
+        publish()
+    }
+
+    private fun shiftAlarm(newSet: Long) {
+        val a = alarm ?: return
+        val now = System.currentTimeMillis()
+        val re = AlarmData.create(newSet, now, a.windowSettingSeconds, a.snoozeMode, a.regularSnoozeSeconds)
+        listOf(AlarmScheduler.ARM, AlarmScheduler.DEADLINE).forEach { AlarmScheduler.cancel(this, it) }
+        rule = null
+        setupAlarm(re, now, fresh = false)
+        scope.launch(Dispatchers.IO) {
+            app.db.sessions().get(rec!!.sessionId)?.let {
+                app.db.sessions().upsert(it.copy(alarmTimeMs = newSet, windowStartMs = re.windowStart.takeIf { re.plan.hasWindow }, windowEndMs = re.windowEnd.takeIf { re.plan.hasWindow }))
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- stop
+
+    private suspend fun stopFromUser() {
+        val r = rec ?: return
+        val now = System.currentTimeMillis()
+        alarm?.let { apply(AlarmMachine.stop(it)); event(now, "alarmStopped") }
+        val failed = alarm?.let { AlarmMachine.failed(it, now) } ?: false
+        stopCapture(now)
+        event(now, "sessionStop")
+        flush()
+        SleepAid.stop(this)
+        AlarmScheduler.cancelSessionAlarms(this)
+        val keep = settings.keepShortSessions || now - r.startMs >= 15 * 60_000
+        val calibration = if (r.source != "microphone") accelDetector?.quietestMinuteMax else null
+        withContext(Dispatchers.IO) {
+            app.db.sessions().get(r.sessionId)?.let { s ->
+                app.db.sessions().upsert(
+                    s.copy(
+                        endMs = now, state = "stopped", firedAtMs = alarm?.firstFireTime, firedReason = alarm?.fireReason?.name,
+                        alarmFailed = failed, dropoutRatio = audio?.let { if (it.frames > 0) it.dropouts.toFloat() / it.frames else 0f } ?: 0f,
+                        soundStats = pipeline?.router?.let { ro ->
+                            ro.counts.entries.joinToString(",", "{", "}") { (k, v) -> "\"${k.name}\":{\"count\":$v,\"durationSeconds\":${ro.durations[k]?.toInt() ?: 0}}" }
+                        },
+                    ),
+                )
+            }
+            AccelMovementDetector.updatedCalibration(settings.accelCalibration?.toDouble(), calibration, now - r.startMs)
+                ?.let { settings.accelCalibration = it.toFloat() }
+            app.repo.finishSession(r.sessionId, keep)
+        }
+        store.clear()
+        rec = null
+        alarm = null
+        app.tracking.set(null)
+        if (keep) app.tracking.ended.value = r.sessionId
+        if (failed) Notifications.simple(this, Notifications.CH_WARNING, Notifications.ID_ALARM_FAILED,
+            getString(R.string.alarm_failed_title), getString(R.string.alarm_failed_text))
+        shutdown()
+    }
+
+    private fun stopCapture(now: Long) {
+        audio?.stop(); audio = null
+        pipeline?.finish(now)
+        accel?.stop(); accel = null
+        accelDetector?.finish()?.forEach { m ->
+            pending += EventEntity(0, rec!!.sessionId, m.timeMs, if (m.delayed) "movementDelayed" else "movement", m.intensity.toFloat(), "\"accel\"")
+        }
+        lightListener?.let { getSystemService(SensorManager::class.java).unregisterListener(it) }; lightListener = null
+        if (lightPeak >= 0) event(now, "light15min", value = lightPeak)
+        pipeline = null
+        micActive = false
+        loops?.cancel()
+    }
+
+    private fun shutdown() {
+        main { ringer.stopNow() }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun main(f: () -> Unit) = ContextCompat.getMainExecutor(this).execute(f)
+
+    // ---------------------------------------------------------------- persistence
+
+    private fun event(t: Long, type: String, value: Float? = null, meta: String? = null) {
+        val id = rec?.sessionId ?: return
+        pending += EventEntity(0, id, t, type, value, meta)
+    }
+
+    private suspend fun flush() {
+        if (pending.isEmpty() && soundPending.isEmpty()) return
+        val e = ArrayList(pending); pending.clear()
+        val s = ArrayList(soundPending); soundPending.clear()
+        withContext(Dispatchers.IO) {
+            if (e.isNotEmpty()) app.db.sessions().insertEvents(e)
+            if (s.isNotEmpty()) app.db.sessions().insertSoundEvents(s)
+        }
+    }
+
+    private fun publish() {
+        val r = rec ?: return
+        val prev = app.tracking.live.value
+        app.tracking.set(
+            TrackingState.Live(
+                r.sessionId, r.startMs, alarm, r.source, micOk = prev?.micOk ?: true,
+                movements = prev?.movements ?: 0, snores = prev?.snores ?: 0, levelDb = prev?.levelDb ?: 0f,
+            ),
+        )
+    }
+
+    override fun onDestroy() {
+        rec?.let { r -> if (alarm != null) store.save(r.copy(crashMs = System.currentTimeMillis(), crashed = false, alarm = alarm)) }
+        audio?.stop()
+        accel?.stop()
+        ringer.stopNow()
+        if (wakeLock.isHeld) wakeLock.release()
+        scope.cancel()
+        worker.close()
+        super.onDestroy()
+    }
+}
