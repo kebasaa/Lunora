@@ -1,6 +1,8 @@
 package io.github.kebasaa.lunora.tracking
 
 import android.Manifest
+import android.app.Notification
+import androidx.core.app.NotificationManagerCompat
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -89,25 +91,36 @@ class TrackingService : Service() {
         const val EXTRA_NOTES = "notes"
         const val MIN_FREE_BYTES = 50L * 1024 * 1024
 
-        fun send(c: Context, action: String, arg: Int = 0) {
-            runCatching {
-                ContextCompat.startForegroundService(c, Intent(c, TrackingService::class.java).setAction(action).putExtra(EXTRA_ARG, arg))
-            }
-        }
+        const val EXTRA_FROM_UI = "from_ui"
+
+        /** The running service in this process, if it is in the foreground and not shutting down. */
+        @Volatile private var live: TrackingService? = null
+        private var handlerInstalled = false
+
+        /**
+         * Delivers a command. A running service gets it directly, without another `startForeground` call: from the
+         * background, Android 14+ refuses a microphone-type `startForeground`, and a fallback type would cut the
+         * microphone off mid-night. Only a service that isn't running is started with `startForegroundService`.
+         * [fromUi] marks commands sent while an activity of ours is visible; only those may (re)enable the microphone.
+         */
+        fun send(c: Context, action: String, arg: Int = 0, fromUi: Boolean = false) =
+            deliver(c, Intent(c, TrackingService::class.java).setAction(action).putExtra(EXTRA_ARG, arg).putExtra(EXTRA_FROM_UI, fromUi))
 
         /** Start a night from the foreground (required for the microphone). [alarmAtMs] null = no alarm. */
-        fun start(c: Context, alarmAtMs: Long?, method: String, notes: LongArray) {
-            ContextCompat.startForegroundService(
-                c,
-                Intent(c, TrackingService::class.java).setAction(ACTION_START)
-                    .putExtra(EXTRA_ALARM_MS, alarmAtMs ?: -1L).putExtra(EXTRA_METHOD, method).putExtra(EXTRA_NOTES, notes),
-            )
-        }
+        fun start(c: Context, alarmAtMs: Long?, method: String, notes: LongArray) = deliver(
+            c,
+            Intent(c, TrackingService::class.java).setAction(ACTION_START).putExtra(EXTRA_FROM_UI, true)
+                .putExtra(EXTRA_ALARM_MS, alarmAtMs ?: -1L).putExtra(EXTRA_METHOD, method).putExtra(EXTRA_NOTES, notes),
+        )
 
-        fun reschedule(c: Context, alarmAtMs: Long) {
-            ContextCompat.startForegroundService(
-                c, Intent(c, TrackingService::class.java).setAction(ACTION_RESCHEDULE).putExtra(EXTRA_ALARM_MS, alarmAtMs),
-            )
+        fun reschedule(c: Context, alarmAtMs: Long) = deliver(
+            c, Intent(c, TrackingService::class.java).setAction(ACTION_RESCHEDULE).putExtra(EXTRA_ALARM_MS, alarmAtMs).putExtra(EXTRA_FROM_UI, true),
+        )
+
+        private fun deliver(c: Context, i: Intent) {
+            val s = live
+            if (s != null) { ContextCompat.getMainExecutor(c).execute { s.command(i) }; return }
+            runCatching { ContextCompat.startForegroundService(c, i) }
         }
     }
 
@@ -144,42 +157,74 @@ class TrackingService : Service() {
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lunora:tracking")
         wakeLock.acquire(54_000_000L)
         ringer = AlarmRinger(this, settings) { send(this, ACTION_SNOOZE) }
-        val prev = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            runCatching { store.load()?.let { store.save(it.copy(crashMs = System.currentTimeMillis(), crashed = true)) } }
-            prev?.uncaughtException(t, e)
+        if (!handlerInstalled) {
+            handlerInstalled = true
+            val prev = Thread.getDefaultUncaughtExceptionHandler()
+            val crashStore = RecoveryStore(applicationContext)
+            Thread.setDefaultUncaughtExceptionHandler { t, e ->
+                runCatching { crashStore.load()?.let { crashStore.save(it.copy(crashMs = System.currentTimeMillis(), crashed = true)) } }
+                prev?.uncaughtException(t, e)
+            }
         }
     }
 
     private fun hasMic() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    private var micAllowedThisStart = false
+    private var foreground = false
+    private var fgType = 0
+    private var fgNotification: Notification? = null
+
+    private fun micType() = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+    private fun fallbackType() = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+
+    /** First `startForeground` of this service instance (01 §3). */
     private fun goForeground(wantMic: Boolean) {
-        val n = Notifications.tracking(this, getString(R.string.tracking_in_progress))
-        val type = when {
-            Build.VERSION.SDK_INT >= 30 && wantMic -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            else -> 0
+        val n = fgNotification ?: Notifications.tracking(this, getString(R.string.tracking_in_progress))
+        fgNotification = n
+        if (wantMic) {
+            try {
+                ServiceCompat.startForeground(this, Notifications.ID_TRACKING, n, micType())
+                fgType = micType(); micAllowedThisStart = true; foreground = true; live = this
+                return
+            } catch (e: Exception) {
+                // Microphone FGS not allowed from the background: special use, motion only (02 §6.1).
+            }
         }
-        try {
-            ServiceCompat.startForeground(this, Notifications.ID_TRACKING, n, type)
-        } catch (e: Exception) {
-            // Microphone FGS not allowed from the background: fall back to special use (02 §6.1).
-            val fallback = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-            ServiceCompat.startForeground(this, Notifications.ID_TRACKING, n, fallback)
-            micAllowedThisStart = false
-            return
-        }
-        micAllowedThisStart = wantMic
+        ServiceCompat.startForeground(this, Notifications.ID_TRACKING, n, fallbackType())
+        fgType = fallbackType(); micAllowedThisStart = Build.VERSION.SDK_INT < 30 && wantMic; foreground = true; live = this
     }
 
-    private var micAllowedThisStart = false
+    /** While an activity of ours is visible, the service may add the microphone type (02 §6.1 step 4). */
+    private fun upgradeToMic(): Boolean {
+        if (micAllowedThisStart) return true
+        return try {
+            ServiceCompat.startForeground(this, Notifications.ID_TRACKING, fgNotification!!, micType())
+            fgType = micType(); micAllowedThisStart = true; true
+        } catch (e: Exception) { false }
+    }
+
+    private fun micWanted() = hasMic() && settings.movementSource != MovementSourceSetting.ACCELEROMETER &&
+        (rec?.source ?: sourceName()) != "accelerometer"
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val fromUi = intent?.getBooleanExtra(EXTRA_FROM_UI, false) == true
+        // On API 29 there is no while-in-use rule, so a restart may record again.
+        val wantMic = micWanted() && (fromUi || micActive || Build.VERSION.SDK_INT < 30)
+        if (!foreground) goForeground(wantMic)
+        else {
+            // A startForegroundService() call still needs a startForeground() reply: repeat the current type.
+            runCatching { ServiceCompat.startForeground(this, Notifications.ID_TRACKING, fgNotification!!, fgType) }
+        }
+        command(intent)
+        return START_STICKY
+    }
+
+    /** Runs one command on the session thread. Called on the main thread. */
+    private fun command(intent: Intent?) {
         val action = intent?.action ?: ACTION_MAINTAIN
-        val source = settings.movementSource
-        val wantMic = hasMic() && source != MovementSourceSetting.ACCELEROMETER &&
-            (action == ACTION_START || micActive)
-        goForeground(wantMic)
+        val fromUi = intent?.getBooleanExtra(EXTRA_FROM_UI, false) == true
+        if (fromUi && micWanted()) upgradeToMic()
         scope.launch {
             when (action) {
                 ACTION_START -> startSession(
@@ -198,7 +243,6 @@ class TrackingService : Service() {
             }
             if (rec == null) shutdown()
         }
-        return START_STICKY
     }
 
     // ---------------------------------------------------------------- session start / restore
@@ -267,6 +311,14 @@ class TrackingService : Service() {
         settings.killedSessions = settings.killedSessions + 1
         rec = r.copy(crashMs = null, crashed = false, lastAliveMs = now)
         store.save(rec!!)
+        AlarmScheduler.cancel(this, AlarmScheduler.LOCKED_RING)
+        io.github.kebasaa.lunora.alarm.LockedAlarmService.handOver(this)
+        r.endRequestedMs?.let { end ->
+            // The alarm was stopped on the lock screen after a reboot: end the night there.
+            alarm = r.alarm
+            stopFromUser(endAt = end)
+            return
+        }
         r.alarm?.let { a ->
             if (a.state == AlarmState.FIRED) { alarm = a.copy(state = AlarmState.SNOOZED); fire(FireReason.DEADLINE) }
             else setupAlarm(a, now, fresh = false)
@@ -280,8 +332,25 @@ class TrackingService : Service() {
     }
 
     private fun maintain() {
-        if (pipeline == null && accel == null) rec?.let { startAnalysis(it.startMs) }
+        val r = rec ?: return
+        val hadMic = micActive
+        startAnalysis(r.startMs)
+        if (!hadMic && micActive) {
+            event(System.currentTimeMillis(), "micResumed")
+            NotificationManagerCompat.from(this).cancel(Notifications.ID_INTERRUPTED)
+            if (r.source == "microphone") stopAccel()
+        }
         AlarmScheduler.keepAlive(this)
+    }
+
+    /** Stops the motion fallback and keeps the movements it found. */
+    private fun stopAccel() {
+        val sid = rec?.sessionId ?: return
+        accel?.stop(); accel = null
+        accelDetector?.finish()?.forEach { m ->
+            pending += EventEntity(0, sid, m.timeMs, if (m.delayed) "movementDelayed" else "movement", m.intensity.toFloat(), "\"accel\"")
+        }
+        accelDetector = null
     }
 
     private fun startAnalysis(sessionStart: Long) {
@@ -511,6 +580,7 @@ class TrackingService : Service() {
     private fun notifyRinging(snoozedUntil: String?) {
         val a = alarm ?: return
         val n = Notifications.ringing(this, a.canSnooze && a.strategy().canSnooze(System.currentTimeMillis()), snoozedUntil)
+        fgNotification = n
         Notifications.post(this, Notifications.ID_TRACKING, n)
     }
 
@@ -551,9 +621,9 @@ class TrackingService : Service() {
 
     // ---------------------------------------------------------------- stop
 
-    private suspend fun stopFromUser() {
+    private suspend fun stopFromUser(endAt: Long? = null) {
         val r = rec ?: return
-        val now = System.currentTimeMillis()
+        val now = endAt ?: System.currentTimeMillis()
         alarm?.let { apply(AlarmMachine.stop(it)); event(now, "alarmStopped") }
         val failed = alarm?.let { AlarmMachine.failed(it, now) } ?: false
         stopCapture(now)
@@ -592,10 +662,7 @@ class TrackingService : Service() {
     private fun stopCapture(now: Long) {
         audio?.stop(); audio = null
         pipeline?.finish(now)
-        accel?.stop(); accel = null
-        accelDetector?.finish()?.forEach { m ->
-            pending += EventEntity(0, rec!!.sessionId, m.timeMs, if (m.delayed) "movementDelayed" else "movement", m.intensity.toFloat(), "\"accel\"")
-        }
+        stopAccel()
         lightListener?.let { getSystemService(SensorManager::class.java).unregisterListener(it) }; lightListener = null
         if (lightPeak >= 0) event(now, "light15min", value = lightPeak)
         pipeline = null
@@ -604,6 +671,7 @@ class TrackingService : Service() {
     }
 
     private fun shutdown() {
+        live = null; foreground = false
         main { ringer.stopNow() }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -640,6 +708,7 @@ class TrackingService : Service() {
     }
 
     override fun onDestroy() {
+        if (live === this) live = null
         rec?.let { r -> if (alarm != null) store.save(r.copy(crashMs = System.currentTimeMillis(), crashed = false, alarm = alarm)) }
         audio?.stop()
         accel?.stop()

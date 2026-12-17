@@ -49,10 +49,12 @@ data class Recovery(
     val crashMs: Long? = null,
     val crashed: Boolean = false,
     val notes: List<Long> = emptyList(),
+    /** Set when the alarm was stopped on the lock screen before the first unlock after a reboot. */
+    val endRequestedMs: Long? = null,
 )
 
 class RecoveryStore(c: Context) {
-    private val prefs = c.getSharedPreferences("recovery", Context.MODE_PRIVATE)
+    private val prefs = io.github.kebasaa.lunora.data.DirectBoot.prefs(c, "recovery")
     private val json = Json { ignoreUnknownKeys = true }
 
     fun load(): Recovery? = prefs.getString("rec", null)?.let { runCatching { json.decodeFromString<Recovery>(it) }.getOrNull() }

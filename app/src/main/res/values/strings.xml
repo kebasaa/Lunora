@@ -37,4 +37,5 @@
     <string name="shortcut_alarm">Sleep with alarm</string>
     <string name="shortcut_no_alarm">Sleep without alarm</string>
     <string name="fgs_special_use">Sleep analysis from motion while the phone lies on the bed</string>
+    <string name="interrupted_locked_text">The phone restarted during the night. The alarm is still set; unlock the phone to continue tracking.</string>
 </resources>

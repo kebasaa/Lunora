@@ -24,6 +24,8 @@ class LunoraApp : Application() {
     /** Set by deep links / shortcuts for the next start. */
     var pendingStartMethod: String = "button"
     var autoStart = false
+    /** Bumped on each shortcut / reminder launch so an already-open start screen reacts too. */
+    val launchTick = kotlinx.coroutines.flow.MutableStateFlow(0)
     val pendingNotes = ArrayList<Long>()
     var classifier: io.github.kebasaa.lunora.core.audio.ChunkClassifier? = null
 
@@ -32,7 +34,8 @@ class LunoraApp : Application() {
         instance = this
         Notifications.createChannels(this)
         publishShortcuts()
-        appScope.launch {
+        // Before the first unlock after a reboot only device-protected storage exists; the database is not readable.
+        if (io.github.kebasaa.lunora.data.DirectBoot.unlocked(this)) appScope.launch {
             repo.seedNotes()
             repo.applyClipRetention()
         }

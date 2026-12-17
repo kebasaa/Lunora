@@ -81,11 +81,11 @@ class AlarmRingActivity : ComponentActivity() {
                                 else "Good morning", style = MaterialTheme.typography.titleLarge,
                             )
                             val canSnooze = a != null && a.canSnooze && a.strategy().canSnooze(now) && !snoozed
-                            if (canSnooze) OutlinedButton(onClick = { TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_SNOOZE) },
+                            if (canSnooze) OutlinedButton(onClick = { TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_SNOOZE, fromUi = true) },
                                 Modifier.fillMaxWidth().height(64.dp)) { Text("Snooze", fontSize = 20.sp) }
                             Button(onClick = {
                                 val valid = l != null && (System.currentTimeMillis() - l.startMs >= 15 * 60_000 || app.settings.keepShortSessions)
-                                if (app.settings.moodPrompt && valid) { mood = true; TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_STOP_SOUND) }
+                                if (app.settings.moodPrompt && valid) { mood = true; TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_STOP_SOUND, fromUi = true) }
                                 else stop(null)
                             }, Modifier.fillMaxWidth().height(72.dp)) { Text("I'm up", fontSize = 22.sp) }
                         }
@@ -98,7 +98,7 @@ class AlarmRingActivity : ComponentActivity() {
     private fun stop(mood: String?) {
         val app = application as LunoraApp
         val id = app.tracking.live.value?.sessionId
-        TrackingService.send(this, TrackingService.ACTION_STOP)
+        TrackingService.send(this, TrackingService.ACTION_STOP, fromUi = true)
         if (id != null && mood != null) app.appScope.launch {
             // The service stores the session; record the mood once it exists in its final state.
             repeat(40) { if (app.tracking.live.value == null) return@repeat; delay(250) }

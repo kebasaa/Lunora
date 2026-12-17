@@ -20,6 +20,7 @@ object AlarmScheduler {
     const val KEEP_ALIVE = 104
     const val REMINDER = 105
     const val WEEKLY = 106
+    const val LOCKED_RING = 107
 
     const val ACTION = "io.github.kebasaa.lunora.ALARM"
     const val EXTRA_PURPOSE = "purpose"
@@ -60,7 +61,7 @@ object AlarmScheduler {
     }
 
     fun cancelSessionAlarms(c: Context) {
-        listOf(ARM, DEADLINE, NO_SNOOZE, SNOOZE_END, KEEP_ALIVE).forEach { cancel(c, it) }
+        listOf(ARM, DEADLINE, NO_SNOOZE, SNOOZE_END, KEEP_ALIVE, LOCKED_RING).forEach { cancel(c, it) }
     }
 
     fun keepAlive(c: Context, now: Long = System.currentTimeMillis()) = setExact(c, KEEP_ALIVE, now + KEEP_ALIVE_MS)

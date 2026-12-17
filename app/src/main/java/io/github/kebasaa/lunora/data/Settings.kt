@@ -22,7 +22,7 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /** All user settings (09 §2), stored in SharedPreferences so receivers and services can read them synchronously. */
 class Settings(context: Context) {
-    val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    val prefs: SharedPreferences = DirectBoot.prefs(context, "settings")
     private val json = Json { ignoreUnknownKeys = true }
 
     private fun str(k: String, d: String) = prefs.getString(k, d) ?: d

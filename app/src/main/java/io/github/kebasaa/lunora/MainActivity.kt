@@ -57,12 +57,27 @@ class MainActivity : ComponentActivity() {
                 var onboarded by androidx.compose.runtime.remember { mutableStateOf(app.settings.onboardingDone) }
                 val live by app.tracking.live.collectAsState()
                 when {
+                    nav.top == "privacy" -> io.github.kebasaa.lunora.ui.PrivacyScreen(onBack = { if (!nav.pop() || nav.stack.isEmpty() && isPrivacyLaunch) finish() })
                     !onboarded -> OnboardingScreen { app.settings.onboardingDone = true; onboarded = true }
                     live != null && nav.top != "sleepaid" -> NightScreen(live!!, onSleepAid = { nav.push("sleepaid") })
                     else -> Main(nav)
                 }
             }
         }
+    }
+
+    private var isPrivacyLaunch = false
+
+    override fun onResume() {
+        super.onResume()
+        // 02 §3.3: make sure a running (or interrupted) night is being tracked. Sent while we are visible, so the
+        // service may also take the microphone back after a restart in the background.
+        window.decorView.postDelayed({
+            val app = application as LunoraApp
+            if (app.tracking.live.value != null || io.github.kebasaa.lunora.tracking.RecoveryStore(this).load() != null) {
+                io.github.kebasaa.lunora.tracking.TrackingService.send(this, io.github.kebasaa.lunora.tracking.TrackingService.ACTION_MAINTAIN, fromUi = true)
+            }
+        }, 300)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -77,12 +92,15 @@ class MainActivity : ComponentActivity() {
             "report" -> { nav.tab = "journal"; nav.push("report") }
             "sleepaid" -> nav.push("sleepaid")
             "night" -> Unit
-            else -> if (route.startsWith("prestart")) { nav.tab = "sleep"; app.pendingStartMethod = if ("reminder" in route) "reminder" else "button" }
+            else -> if (route.startsWith("prestart")) { nav.tab = "sleep"; app.pendingStartMethod = if ("reminder" in route) "reminder" else "button"; app.launchTick.value++ }
                 else if (route.startsWith("journal:")) { nav.tab = "journal"; nav.push("night:" + route.removePrefix("journal:")) }
         }
         when (i?.action) {
-            ACTION_START_ALARM -> { nav.tab = "sleep"; app.pendingStartMethod = "shortcutAlarm"; app.autoStart = true }
-            ACTION_START_NO_ALARM -> { nav.tab = "sleep"; app.pendingStartMethod = "shortcutNoAlarm"; app.autoStart = true }
+            "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE", "android.intent.action.VIEW_PERMISSION_USAGE" -> {
+                isPrivacyLaunch = true; nav.push("privacy")
+            }
+            ACTION_START_ALARM -> { nav.tab = "sleep"; app.pendingStartMethod = "shortcutAlarm"; app.autoStart = true; app.launchTick.value++ }
+            ACTION_START_NO_ALARM -> { nav.tab = "sleep"; app.pendingStartMethod = "shortcutNoAlarm"; app.autoStart = true; app.launchTick.value++ }
         }
     }
 

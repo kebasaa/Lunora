@@ -73,7 +73,7 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
         a?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { a?.setShowWhenLocked(false); a?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    val dim = now - touched > 10_000
+    val dim = now - touched > 180_000
     val alpha by animateFloatAsState(if (dim) 0.08f else 1f, label = "dim")
 
     Box(
@@ -113,7 +113,7 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
                                 var done = false
                                 val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launchHold(start) { p ->
                                     hold = p
-                                    if (p >= 1f && !done) { done = true; TrackingService.send(c, TrackingService.ACTION_STOP) }
+                                    if (p >= 1f && !done) { done = true; TrackingService.send(c, TrackingService.ACTION_STOP, fromUi = true) }
                                 }
                                 tryAwaitRelease()
                                 job.cancel(); hold = 0f

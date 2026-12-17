@@ -2,4 +2,8 @@
 <full-backup-content>
     <exclude domain="file" path="clips/" />
     <exclude domain="file" path="export/" />
+    <exclude domain="file" path="alarm/" />
+    <exclude domain="file" path="sleepaid/" />
+    <exclude domain="sharedpref" path="recovery.xml" />
+    <exclude domain="device_sharedpref" path="recovery.xml" />
 </full-backup-content>

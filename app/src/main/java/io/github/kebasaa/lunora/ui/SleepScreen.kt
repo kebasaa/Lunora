@@ -94,22 +94,39 @@ fun SleepScreen(modifier: Modifier, openSleepAid: () -> Unit) {
         AlarmScheduler.scheduleReminder(c, s)
     }
 
+    var askedPermissions by remember { mutableStateOf(false) }
+    lateinit var continueStart: () -> Unit
+    val permissions = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { continueStart() }
+
     fun preChecks() {
         if (type != AlarmType.NONE && !AlarmScheduler.canScheduleExact(c)) { dialog = "exact"; return }
+        // 02 §3.2 step 2: ask once more for the microphone (microphone mode) and, on API 33+, notifications.
+        val missing = buildList {
+            if (s.movementSource != io.github.kebasaa.lunora.data.MovementSourceSetting.ACCELEROMETER &&
+                ContextCompat.checkSelfPermission(c, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (missing.isNotEmpty() && !askedPermissions) { askedPermissions = true; permissions.launch(missing.toTypedArray()); return }
         if (Build.VERSION.SDK_INT >= 28 && c.getSystemService(android.app.ActivityManager::class.java).isBackgroundRestricted) { dialog = "restricted"; return }
         if (type != AlarmType.NONE && !use24h(c) && minutes >= 12 * 60 && !s.pmWarningDismissed) { dialog = "pm"; return }
         if (s.soundDetection && !s.storageWarningDismissed && StatFs(c.filesDir.absolutePath).availableBytes < 500L * 1024 * 1024) { dialog = "storage"; return }
         if (s.notesPrompt || s.placementTips) { sheet = true; return }
         doStart()
     }
+    continueStart = { preChecks() }
 
-    LaunchedEffect(Unit) {
+    val launchTick by app.launchTick.collectAsState()
+    LaunchedEffect(launchTick) {
         if (app.autoStart) {
             app.autoStart = false
             if (app.pendingStartMethod == "shortcutNoAlarm") type = AlarmType.NONE
             preChecks()
-        } else if (app.pendingStartMethod == "reminder" && goal != null) {
-            type = goal.alarmType; minutes = goal.wakeMinutes; window = goal.windowSeconds / 60
+        } else if (app.pendingStartMethod == "reminder") {
+            val g = BedtimeReminders.goalFor(s.goals, ZoneId.systemDefault(), Instant.now()) ?: return@LaunchedEffect
+            type = g.alarmType; minutes = g.wakeMinutes; window = g.windowSeconds / 60
         }
     }
 
@@ -230,6 +247,10 @@ private fun Warnings(c: Context) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             add("Notifications are off, so reminders and reports can't be shown." to {
                 c.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, c.packageName))
+            })
+        if (Build.VERSION.SDK_INT >= 34 && !c.getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent())
+            add("The alarm can't open over the lock screen; it will only show as a notification." to {
+                c.startActivity(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${c.packageName}")))
             })
         if (ContextCompat.checkSelfPermission(c, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             add("Without the microphone Lunora can only use motion, and won't detect snoring." to {

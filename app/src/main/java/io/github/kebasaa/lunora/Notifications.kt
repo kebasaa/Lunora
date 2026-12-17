@@ -59,9 +59,10 @@ object Notifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+    /** Notification buttons go through a receiver, which hands the command to the running service (no extra FGS start). */
     fun serviceAction(c: Context, action: String, code: Int): PendingIntent =
-        PendingIntent.getForegroundService(
-            c, code, Intent(c, TrackingService::class.java).setAction(action),
+        PendingIntent.getBroadcast(
+            c, code, Intent(c, io.github.kebasaa.lunora.alarm.CommandReceiver::class.java).setAction(action),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
