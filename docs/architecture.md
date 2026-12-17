@@ -6,15 +6,15 @@
 |---|---|---|
 | Language | Kotlin 2.1 (JVM 17) | First-class on Android; the same language for app and pure logic. |
 | UI | Jetpack Compose + Material 3 | Small, declarative, no XML layouts; Apache-2.0. |
-| Storage | Room (SQLite) + DataStore Preferences | Typed queries and migrations; all data stays in app-private storage. |
+| Storage | Room (SQLite) + SharedPreferences | Typed queries and migrations; all data stays in app-private storage. |
 | Background | Foreground `Service` + `AlarmManager.setAlarmClock` + broadcast receivers | The only APIs that give exact, Doze-exempt alarms and an all-night microphone. WorkManager is used for nothing time-critical. |
 | Audio | `AudioRecord` (PCM 16-bit mono, 44.1 kHz) + own DSP in `:core` | No native code to build; testable on the JVM. |
-| Sound classifier | DSP rules in `:core`, with an optional open model (YAMNet, Apache-2.0) behind an interface | See decisions.md. Works fully without the model. |
+| Sound classifier | DSP rules in `:core`; an open model (e.g. YAMNet, Apache-2.0) can plug into the `ChunkClassifier` interface | v1 ships DSP only (decisions.md D5). |
 | Health | Health Connect client (Apache-2.0, AndroidX) | Not Google Play Services; works on de-Googled devices that have Health Connect. |
 | Build | Gradle 8.14 wrapper, AGP 8.10, GitHub Actions | Built only in CI. |
 
 Every dependency is Apache-2.0 or MIT/BSD and GPL-3.0 compatible. There is no Google Play Services, Firebase, analytics,
-ads, billing, accounts or network access except the opt-in weather lookup. `dependenciesInfo` is excluded from the APK so
+ads, billing, accounts or network access; the app has no INTERNET permission. `dependenciesInfo` is excluded from the APK so
 F-Droid can build it reproducibly.
 
 ## Modules
@@ -25,14 +25,16 @@ F-Droid can build it reproducibly.
         audio/      mel front-end, levels, event rules, snore episodes, breathing rate (03)
         analysis/   movement epochs, asleep/awake timeline, stage heuristic (04)
         metrics/    per-night metrics, quality score, consistency, trends, weekly report (06)
-        model/      plain data classes shared with the app (07)
+        sound/      synthesised alarm tones and sleep-aid noises (no bundled audio)
 :app    Android application
-        data/       Room entities/DAOs, repositories, DataStore settings, export/import
+        data/       Room entities/DAOs, repository, settings, export/import (zip + CSV)
         tracking/   TrackingService (foreground), audio + accelerometer capture, clip writer
         alarm/      AlarmScheduler, receivers (boot, time zone, time set, package replaced, keep-alive),
-                    AlarmRingActivity, ringing player, bedtime reminders
+                    AlarmRingActivity, AlarmRinger (tones, fade-in, vibration, gestures), bedtime reminders
         health/     Health Connect sync
-        ui/         Compose screens: home, session, ringing, journal, clips, statistics, sleep aid, settings, onboarding
+        sleepaid/   sleep-aid playback service
+        ui/         Compose screens: sleep, night, journal + night detail + clips, statistics + weekly report,
+                    sleep aid, settings, onboarding
 ```
 
 All decision logic (when to ring, what is asleep, which sound is a snore, every metric) lives in `:core` and is covered by
@@ -86,7 +88,7 @@ notification is posted; an update during a session also sets a session flag.
   and the user is warned; the heads-up notification with actions is the fallback.
 
 ## Storage and backup
-Room database and DataStore in app-private storage; audio clips in `files/clips/`, shared through a `FileProvider`.
+Room database and SharedPreferences in app-private storage; audio clips in `files/clips/`, shared through a `FileProvider`.
 Auto-backup includes only the database and settings (`dataExtractionRules` / `fullBackupContent` exclude `clips/`).
 
 ## CI
