@@ -109,7 +109,7 @@ class NightPipeline(
             breathing += t to est
             listener.onBreathing(t, est)
         }
-        if (chunkFrame == frames) closeChunk()
+        if (chunkFrame == frames) closeChunk(frames)
     }
 
     private fun cal(c: SoundClass, p: Double): Double {
@@ -117,7 +117,7 @@ class NightPipeline(
         return (a * p + b).coerceIn(0.0, 1.0)
     }
 
-    private fun closeChunk() {
+    private fun closeChunk(frames: Int) {
         val chunkStartIdx = eventFrameIndex - frames
         val ml = classifier?.classify(chunkAudio.copyOf(chunkAudioLen), frames)
         val probs = HashMap<SoundClass, DoubleArray>()
@@ -198,6 +198,7 @@ class NightPipeline(
 
     /** Session end: close open events, flush level block and the snore clip. */
     fun finish(endMs: Long) {
+        if (chunkFrame > 0) closeChunk(chunkFrame)
         for (t in trackers.values) t.flush(endMs)?.let { handleEvent(it) }
         levels.close(endMs)?.let(listener::onLevelBlock)
         if (blockStartMs != null) endBlock()

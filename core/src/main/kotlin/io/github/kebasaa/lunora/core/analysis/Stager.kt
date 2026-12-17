@@ -126,18 +126,17 @@ object HeuristicStager {
 
     private fun constrain(s: Array<Stage>, onset: Int?): Array<Stage> {
         val n = s.size
-        val minRun = 10 // 5 min
+        if (onset != null) for (q in 0 until min(n, onset + 120)) if (s[q] == Stage.REM) s[q] = Stage.LIGHT
+        for (q in max(0, n - 180) until n) if (s[q] == Stage.DEEP) s[q] = Stage.LIGHT
+        for (q in max(0, n - 6) until n) s[q] = Stage.AWAKE
+        // Minimum durations: deep and REM runs shorter than 5 min become light.
         var i = 0
         while (i < n) {
             var j = i
             while (j < n && s[j] == s[i]) j++
-            if ((s[i] == Stage.DEEP || s[i] == Stage.REM) && j - i < minRun) for (q in i until j) s[q] = Stage.LIGHT
+            if ((s[i] == Stage.DEEP || s[i] == Stage.REM) && j - i < 10) for (q in i until j) s[q] = Stage.LIGHT
             i = j
         }
-        val hour = 120
-        if (onset != null) for (q in 0 until min(n, onset + hour)) if (s[q] == Stage.REM) s[q] = Stage.LIGHT
-        for (q in max(0, n - 180) until n) if (s[q] == Stage.DEEP) s[q] = Stage.LIGHT
-        for (q in max(0, n - 6) until n) s[q] = Stage.AWAKE
         return s
     }
 

@@ -35,8 +35,13 @@ object BreathingRate {
             for (i in 0 until x.size - lag) s += x[i] * x[i + lag]
             r[lag] = s / r0 * x.size / (x.size - lag)
         }
-        var best = minLag
-        for (lag in minLag..maxLag) if (r[lag] > r[best]) best = lag
+        // Take the first local maximum close to the global one, so multiples of the period don't win.
+        var top = minLag
+        for (lag in minLag..maxLag) if (r[lag] > r[top]) top = lag
+        var best = top
+        for (lag in minLag..maxLag) {
+            if (r[lag] >= 0.9 * r[top] && r[lag] >= r[lag - 1] && r[lag] >= r[lag + 1]) { best = lag; break }
+        }
         // Parabolic interpolation around the peak.
         val a = r[best - 1]; val b = r[best]; val c = r[best + 1]
         val den = a - 2 * b + c
