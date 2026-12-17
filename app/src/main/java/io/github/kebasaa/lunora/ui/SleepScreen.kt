@@ -185,7 +185,7 @@ fun SleepScreen(modifier: Modifier, openSleepAid: () -> Unit) {
     }
 
     if (sheet) {
-        val notes by app.db.notes().observeAll().map { l -> l.filter { !it.hidden } }.collectAsState(emptyList())
+        val notes by remember { app.db.notes().observeAll().map { l -> l.filter { !it.hidden } } }.collectAsState(emptyList())
         val chosen = remember { mutableStateListOf<Long>().apply { addAll(app.pendingNotes) } }
         LaunchedEffect(Unit) {
             if (s.carryOverNotes && chosen.isEmpty()) app.db.sessions().allStopped().firstOrNull()?.let { chosen.addAll(app.db.notes().noteIds(it.id)) }

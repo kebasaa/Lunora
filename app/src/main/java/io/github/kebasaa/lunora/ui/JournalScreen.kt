@@ -81,7 +81,7 @@ import java.time.format.FormatStyle
 @Composable
 fun JournalScreen(modifier: Modifier, open: (String) -> Unit) {
     val c = LocalContext.current
-    val sessions by LunoraApp.instance.db.sessions().observeStopped().collectAsState(null)
+    val sessions by remember { LunoraApp.instance.db.sessions().observeStopped() }.collectAsState(null)
     val list = sessions
     LazyColumn(modifier) {
         item {
@@ -124,7 +124,7 @@ fun NightDetailScreen(id: String, onBack: () -> Unit, open: (String) -> Unit) {
     val c = LocalContext.current
     val app = LunoraApp.instance
     val scope = rememberCoroutineScope()
-    val session by app.db.sessions().observe(id).collectAsState(null)
+    val session by remember(id) { app.db.sessions().observe(id) }.collectAsState(null)
     var segments by remember { mutableStateOf<List<Segment>>(emptyList()) }
     var movements by remember { mutableStateOf<List<Movement>>(emptyList()) }
     var menu by remember { mutableStateOf(false) }
@@ -204,8 +204,8 @@ fun NightDetailScreen(id: String, onBack: () -> Unit, open: (String) -> Unit) {
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )
     if (editNotes) {
-        val notes by app.db.notes().observeAll().collectAsState(emptyList())
-        val chosen by app.db.notes().observeNoteIds(id).collectAsState(emptyList())
+        val notes by remember { app.db.notes().observeAll() }.collectAsState(emptyList())
+        val chosen by remember(id) { app.db.notes().observeNoteIds(id) }.collectAsState(emptyList())
         AlertDialog(
             onDismissRequest = { editNotes = false },
             title = { Text("Notes for this night") },
@@ -316,7 +316,7 @@ private fun ClipsSection(s: SessionEntity) {
     val c = LocalContext.current
     val app = LunoraApp.instance
     val scope = rememberCoroutineScope()
-    val clips by app.db.clips().observeForSession(s.id).collectAsState(emptyList())
+    val clips by remember(s.id) { app.db.clips().observeForSession(s.id) }.collectAsState(emptyList())
     var filter by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<ClipEntity?>(null) }
