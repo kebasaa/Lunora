@@ -62,6 +62,8 @@ android {
     lint {
         abortOnError = true
         checkReleaseBuilds = false
+        textReport = true
+        textOutput = file("stdout")
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
     }
     testOptions { unitTests.isReturnDefaultValues = true }

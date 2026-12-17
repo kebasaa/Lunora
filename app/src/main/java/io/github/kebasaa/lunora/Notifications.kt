@@ -108,7 +108,14 @@ object Notifications {
             .setAutoCancel(autoCancel)
             .setContentIntent(openApp(c, route))
             .build()
-        runCatching { NotificationManagerCompat.from(c).notify(id, n) }
+        post(c, id, n)
+    }
+
+    /** Posts if notifications are allowed; a no-op otherwise. */
+    fun post(c: Context, id: Int, n: android.app.Notification) {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            android.os.Build.VERSION.SDK_INT >= 33) return
+        try { NotificationManagerCompat.from(c).notify(id, n) } catch (_: SecurityException) {}
     }
 
     fun cancel(c: Context, id: Int) = NotificationManagerCompat.from(c).cancel(id)

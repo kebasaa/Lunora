@@ -511,7 +511,7 @@ class TrackingService : Service() {
     private fun notifyRinging(snoozedUntil: String?) {
         val a = alarm ?: return
         val n = Notifications.ringing(this, a.canSnooze && a.strategy().canSnooze(System.currentTimeMillis()), snoozedUntil)
-        runCatching { androidx.core.app.NotificationManagerCompat.from(this).notify(Notifications.ID_TRACKING, n) }
+        Notifications.post(this, Notifications.ID_TRACKING, n)
     }
 
     private fun timeChanged() {
