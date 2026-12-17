@@ -102,10 +102,13 @@ class MainActivity : ComponentActivity() {
             ACTION_START_ALARM -> { nav.tab = "sleep"; app.pendingStartMethod = "shortcutAlarm"; app.autoStart = true; app.launchTick.value++ }
             ACTION_START_NO_ALARM -> { nav.tab = "sleep"; app.pendingStartMethod = "shortcutNoAlarm"; app.autoStart = true; app.launchTick.value++ }
         }
+        // Widget and tile starts record their own method (07 §2: widget, tile).
+        if (i?.action == ACTION_START_ALARM) i.getStringExtra(EXTRA_METHOD)?.let { app.pendingStartMethod = it }
     }
 
     companion object {
         const val EXTRA_ROUTE = "route"
+        const val EXTRA_METHOD = "method"
         const val ACTION_START_ALARM = "io.github.kebasaa.lunora.START_ALARM"
         const val ACTION_START_NO_ALARM = "io.github.kebasaa.lunora.START_NO_ALARM"
     }

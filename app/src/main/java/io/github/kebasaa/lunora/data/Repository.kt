@@ -19,6 +19,7 @@ import io.github.kebasaa.lunora.core.audio.median
 import io.github.kebasaa.lunora.core.metrics.Metrics
 import io.github.kebasaa.lunora.core.metrics.NightRecord
 import io.github.kebasaa.lunora.health.HealthSync
+import io.github.kebasaa.lunora.weather.WeatherFetch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,7 +49,7 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         if (!keep) { deleteSession(id); return }
         // 02 §5.2 step 1: weather for the night, if enabled (one request, after the night).
         if (settings.weather) db.sessions().get(id)?.let { s ->
-            io.github.kebasaa.lunora.weather.WeatherFetch.fetch(c, settings, s.startMs, s.endMs ?: return@let)?.let { (w, l) ->
+            WeatherFetch.fetch(c, settings, s.startMs, s.endMs ?: return@let)?.let { (w, l) ->
                 db.sessions().upsert(s.copy(weatherJson = w, locationJson = l ?: s.locationJson))
             }
         }
@@ -60,13 +61,14 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
     /** 02 §6.3: re-analyse nights stored by an older analysis version (runs once per upgrade). */
     suspend fun repairOutdated() {
         val current = setOf(LegacyTimeline.VERSION, HeuristicStager.VERSION)
-        db.sessions().allStopped().filter { it.endMs != null && it.analysisVersion !in current }.forEach { runCatching { analyze(it.id) } }
+        db.sessions().allStopped().filter { it.endMs != null && it.analysisVersion != "imported" && it.analysisVersion !in current }.forEach { runCatching { analyze(it.id) } }
     }
 
     /** (Re-)analyse a stopped night from its stored events (04, 06). */
     suspend fun analyze(id: String) {
         val dao = db.sessions()
         val s = dao.get(id) ?: return
+        if (s.analysisVersion == "imported") return // summary-only nights from another app have nothing to analyse
         val end = s.endMs ?: return
         val events = dao.events(id)
         val soundBased = s.movementSource != "accelerometer"

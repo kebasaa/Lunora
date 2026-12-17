@@ -38,4 +38,15 @@
     <string name="shortcut_no_alarm">Sleep without alarm</string>
     <string name="fgs_special_use">Sleep analysis from motion while the phone lies on the bed</string>
     <string name="interrupted_locked_text">The phone restarted during the night. The alarm is still set; unlock the phone to continue tracking.</string>
+    <string name="widget_description">Tonight\'s alarm, with a button to start the night</string>
+    <string name="widget_tracking">Tracking</string>
+    <string name="widget_since">since %1$s</string>
+    <string name="widget_no_alarm">No alarm</string>
+    <string name="widget_tap_start">Tap Start to track the night</string>
+    <string name="widget_window">smart window from %1$s</string>
+    <string name="widget_exact">exact alarm</string>
+    <string name="widget_open">Open</string>
+    <string name="widget_start">Start</string>
+    <string name="tile_start">Start night</string>
+    <string name="tile_stop">Stop night</string>
 </resources>

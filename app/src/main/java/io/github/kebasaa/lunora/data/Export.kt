@@ -170,6 +170,35 @@ class Exporter(private val c: Context, private val db: LunoraDb, private val set
 
     data class ImportResult(val imported: Int, val skipped: Int)
 
+    /**
+     * Nights from another app's CSV (07 §5.4): summary values only (no events), start method "imported".
+     * Nights that start within 5 min of an existing one are skipped. Consistency is computed; nothing else.
+     */
+    suspend fun importGeneric(nights: List<io.github.kebasaa.lunora.core.io.GenericCsv.Night>): ImportResult {
+        val dao = db.sessions()
+        val existing = dao.allStopped().map { it.startMs }.sorted()
+        val zone = java.time.ZoneId.systemDefault().id
+        var added = 0; var skipped = 0
+        val ids = ArrayList<String>()
+        for (n in nights) {
+            if (existing.any { kotlin.math.abs(it - n.startMs) < 5 * 60_000 }) { skipped++; continue }
+            val id = java.util.UUID.randomUUID().toString()
+            dao.upsert(SessionEntity(
+                id = id, startMs = n.startMs, endMs = n.endMs, timeZone = zone, state = "stopped", startMethod = "imported",
+                movementSource = "imported", analysisVersion = "imported", timeInBed = ((n.endMs - n.startMs) / 1000).toInt(),
+                timeAsleep = ((n.endMs - n.startMs) / 1000).toInt(), sleepQuality = n.quality?.toFloat(),
+            ))
+            ids += id; added++
+        }
+        val all = dao.allStopped().map { it.toRecord() }
+        for (id in ids) {
+            val s = dao.get(id) ?: continue
+            val c = io.github.kebasaa.lunora.core.metrics.Metrics.consistency(s.toRecord(), all.filter { it.id != id && it.startMs < s.startMs })
+            dao.upsert(s.copy(consistency = c?.toFloat()))
+        }
+        return ImportResult(added, skipped)
+    }
+
     /** Import a Lunora archive, merging by session id (07 §5.4). */
     suspend fun importArchive(input: InputStream, replace: Boolean): ImportResult {
         val tmp = File(c.cacheDir, "import").apply { deleteRecursively(); mkdirs() }

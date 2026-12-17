@@ -282,6 +282,7 @@ class TrackingService : Service() {
         startAnalysis(now)
         if (settings.sleepAidWithSession && settings.sleepAidSound != null) SleepAid.start(this, settings.sleepAidSound!!, settings.sleepAidTimer)
         publish()
+        io.github.kebasaa.lunora.widget.WidgetState.refresh(this)
     }
 
     private fun sourceName(): String = when {
@@ -547,6 +548,7 @@ class TrackingService : Service() {
     private fun apply(res: AlarmMachine.Result) {
         alarm = res.alarm
         rec = rec?.copy(alarm = res.alarm)?.also { store.save(it) }
+        io.github.kebasaa.lunora.widget.WidgetState.refresh(this)
         effects(res.effects)
     }
 
@@ -672,6 +674,7 @@ class TrackingService : Service() {
 
     private fun shutdown() {
         live = null; foreground = false
+        io.github.kebasaa.lunora.widget.WidgetState.refresh(this)
         main { ringer.stopNow() }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()

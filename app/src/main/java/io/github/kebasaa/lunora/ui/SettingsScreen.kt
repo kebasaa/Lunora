@@ -109,6 +109,14 @@ fun SettingsScreen(modifier: Modifier) {
             }
         }
     }
+    var csvTable by remember { mutableStateOf<io.github.kebasaa.lunora.core.io.GenericCsv.Table?>(null) }
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            val t = runCatching { c.contentResolver.openInputStream(uri)!!.use { io.github.kebasaa.lunora.core.io.GenericCsv.parse(it.readBytes().toString(Charsets.UTF_8)) } }.getOrNull()
+            withContext(Dispatchers.Main) { if (t == null || t.header.isEmpty()) message = "That file couldn't be read as CSV." else csvTable = t }
+        }
+    }
     val alarmFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         val name = c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "alarm"
@@ -217,6 +225,7 @@ fun SettingsScreen(modifier: Modifier) {
                 exportLauncher.launch(if (csvOnly) "lunora-$stamp.csv" else "lunora-export-$stamp.zip")
             }) { Text("Export data") }
             TextButton(onClick = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Import a Lunora archive") }
+            TextButton(onClick = { csvLauncher.launch(arrayOf("text/*", "application/csv", "application/octet-stream")) }) { Text("Import from another sleep app (CSV)") }
             var alsoSettings by remember { mutableStateOf(false) }
             var alsoHealth by remember { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(alsoSettings, { alsoSettings = it }); Text("Also reset settings and goals") }
@@ -240,6 +249,18 @@ fun SettingsScreen(modifier: Modifier) {
             Text("Motion calibration: ${s.accelCalibration ?: "default"}")
             TextButton(onClick = { scope.launch(Dispatchers.IO) { app.db.sessions().allStopped().forEach { app.repo.analyze(it.id) } }; message = "Re-analysing all nights." }) {
                 Text("Re-analyse all nights")
+            }
+        }
+    }
+    csvTable?.let { t ->
+        CsvMappingDialog(t, onDismiss = { csvTable = null }) { m ->
+            csvTable = null
+            scope.launch(Dispatchers.IO) {
+                val read = io.github.kebasaa.lunora.core.io.GenericCsv.read(t, m, java.time.ZoneId.systemDefault())
+                val r = exporter.importGeneric(read.nights)
+                withContext(Dispatchers.Main) {
+                    message = "Imported ${r.imported} nights. Skipped ${r.skipped} already in Lunora and ${read.skipped} rows that couldn't be read."
+                }
             }
         }
     }
@@ -280,4 +301,40 @@ private fun NotesEditor() {
             dismissButton = { TextButton(onClick = { adding = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** Column mapping for a CSV from another app: start, end, and optionally quality (07 §5.4). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CsvMappingDialog(t: io.github.kebasaa.lunora.core.io.GenericCsv.Table, onDismiss: () -> Unit, onImport: (io.github.kebasaa.lunora.core.io.GenericCsv.Mapping) -> Unit) {
+    val guess = remember { io.github.kebasaa.lunora.core.io.GenericCsv.guess(t.header) }
+    var start by remember { mutableIntStateOf(guess?.start ?: 0) }
+    var end by remember { mutableIntStateOf(guess?.end ?: minOf(1, t.header.lastIndex)) }
+    var quality by remember { mutableStateOf(guess?.quality) }
+    val cols = t.header.mapIndexed { i, h -> i to h.ifBlank { "Column ${i + 1}" } }
+    val preview = remember(start, end, quality) {
+        io.github.kebasaa.lunora.core.io.GenericCsv.read(t, io.github.kebasaa.lunora.core.io.GenericCsv.Mapping(start, end, quality), java.time.ZoneId.systemDefault())
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Which columns?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("Went to bed", cols, start) { start = it }
+                Choice("Got up", cols, end) { end = it }
+                Choice("Sleep quality (optional)", listOf<Pair<Int?, String>>(null to "None") + cols.map { it.first to it.second }, quality) { quality = it }
+                Text("${preview.nights.size} nights can be read" + if (preview.skipped > 0) ", ${preview.skipped} rows can't." else ".",
+                    style = MaterialTheme.typography.bodySmall)
+                preview.nights.firstOrNull()?.let { n ->
+                    val f = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                    Text("First: ${f.format(java.util.Date(n.startMs))} – ${f.format(java.util.Date(n.endMs))}" + (n.quality?.let { " · ${Math.round(it * 100)} %" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Imported nights only have these summary values; they have no graph or sounds.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(enabled = preview.nights.isNotEmpty(), onClick = { onImport(io.github.kebasaa.lunora.core.io.GenericCsv.Mapping(start, end, quality)) }) { Text("Import") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

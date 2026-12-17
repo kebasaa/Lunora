@@ -82,7 +82,7 @@ fun SleepScreen(modifier: Modifier, openSleepAid: () -> Unit) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(30_000) } }
 
-    fun save() { s.alarmType = type; s.alarmMinutes = minutes; s.windowSeconds = window * 60 }
+    fun save() { s.alarmType = type; s.alarmMinutes = minutes; s.windowSeconds = window * 60; io.github.kebasaa.lunora.widget.WidgetState.refresh(c) }
 
     fun doStart() {
         save()
