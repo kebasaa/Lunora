@@ -54,17 +54,27 @@ Lunora has no accounts and sends no analytics or telemetry. It contains no ads, 
 
 ## Installing
 
-There is no store release yet. Every build on GitHub Actions produces a debug APK:
+There is no store release yet. APKs are published on the [Releases page](https://github.com/kebasaa/Lunora/releases):
 
-1. Open the latest successful [Android CI run](https://github.com/kebasaa/Lunora/actions/workflows/android.yml).
-2. Download the `lunora-debug-apk` artifact and unzip it.
-3. Install the APK on your phone (Android 10 or newer). You may need to allow installs from unknown sources.
+1. Download the `.apk` file from the latest release.
+2. Install it on your phone (Android 10 or newer). You may need to allow installs from unknown sources.
+
+Until signing keys are set up, releases carry a debug build (`-debug.apk`).
 
 For reliable overnight tracking, let Lunora ignore battery optimisation, allow exact alarms and notifications, and allow full-screen alarms on Android 14 and newer. Onboarding walks you through these.
 
 ## Building
 
-Lunora is built in CI (`.github/workflows/android.yml`): lint, unit tests, then `assembleDebug`. A signed release APK is built as well when the `LUNORA_KEY*` signing secrets are set in the repository. To build locally you need JDK 17 and the Android SDK:
+APKs are built by GitHub Actions (`.github/workflows/android.yml`), which runs lint, the unit tests and `assembleDebug`. It does not run on ordinary pushes or pull requests, only:
+
+- **On demand:** Actions → *Android build* → *Run workflow*. The APK is attached to the run as an artifact.
+- **On a release tag:** pushing a tag such as `v0.1.0` builds the app and attaches the APK to the matching GitHub release, which is created if it doesn't exist yet. The release APK is signed when the four `LUNORA_KEY*` secrets are set in the repository; otherwise the debug APK is attached.
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+To build locally you need JDK 17 and the Android SDK:
 
 ```bash
 ./gradlew lintDebug test assembleDebug

@@ -92,6 +92,6 @@ Room database and SharedPreferences in app-private storage; audio clips in `file
 Auto-backup includes only the database and settings (`dataExtractionRules` / `fullBackupContent` exclude `clips/`).
 
 ## CI
-`.github/workflows/android.yml`: JDK 17, `gradle/actions/setup-gradle` (which validates the wrapper jar), `lintDebug`,
-`test` (all modules), `assembleDebug`, and the debug APK as an artifact. A second job builds a signed release only when
-the four `LUNORA_KEY*` secrets exist, and otherwise logs that it skipped.
+`.github/workflows/android.yml` runs only by hand (`workflow_dispatch`) or on a pushed `v*` tag, never on ordinary pushes or pull requests.
+The `build` job sets up JDK 17 and `gradle/actions/setup-gradle` (which validates the wrapper jar), then runs `lintDebug`, `test` (all modules) and `assembleDebug`, and uploads the debug APK as an artifact.
+The `release` job builds a signed release APK when the four `LUNORA_KEY*` secrets exist. On a `v*` tag it attaches the signed APK, or the debug APK when there are no secrets, to the GitHub release for that tag, creating the release if needed.

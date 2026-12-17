@@ -1,10 +1,11 @@
-name: Android CI
+name: Android build
 
+# Runs only when started by hand (Actions → Android build → Run workflow) or when a
+# version tag (v*) is pushed. A tag build attaches the APK to the GitHub release.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -54,20 +55,23 @@ jobs:
             core/build/reports/
 
   release:
-    # Signed release build; skipped cleanly when the signing secrets are absent (forks, PRs).
+    # Signed release APK when the four LUNORA_KEY* secrets exist; otherwise the debug APK is used.
+    # On a v* tag the chosen APK is attached to the GitHub release (created if it doesn't exist).
     needs: build
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     env:
       HAS_SIGNING: ${{ secrets.LUNORA_KEYSTORE_BASE64 != '' && secrets.LUNORA_KEYSTORE_PASSWORD != '' && secrets.LUNORA_KEY_ALIAS != '' && secrets.LUNORA_KEY_PASSWORD != '' }}
+      IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
-      - name: Signing secrets missing, skipping release
-        if: env.HAS_SIGNING != 'true'
-        run: echo "Release signing secrets are not configured; skipping the signed release build."
+      - name: Nothing to do
+        if: env.HAS_SIGNING != 'true' && env.IS_TAG != 'true'
+        run: echo "No signing secrets and not a release tag; the debug APK artifact is the result of this run."
 
       - uses: actions/checkout@v4
-        if: env.HAS_SIGNING == 'true'
+        if: env.HAS_SIGNING == 'true' || env.IS_TAG == 'true'
 
       - uses: actions/setup-java@v4
         if: env.HAS_SIGNING == 'true'
@@ -91,9 +95,38 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           rm -f "$RUNNER_TEMP/release.jks"
 
-      - name: Upload release APK
+      - name: Upload signed release APK
         if: env.HAS_SIGNING == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: lunora-release-apk
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Fetch debug APK (no signing secrets)
+        if: env.IS_TAG == 'true' && env.HAS_SIGNING != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: lunora-debug-apk
+          path: app/build/outputs/apk/debug
+
+      - name: Attach APK to the GitHub release
+        if: env.IS_TAG == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_SIGNING" = "true" ]; then
+            src=$(ls app/build/outputs/apk/release/*.apk | head -n1); kind=""
+          else
+            src=$(ls app/build/outputs/apk/debug/*.apk | head -n1); kind="-debug"
+          fi
+          apk="$RUNNER_TEMP/lunora-${TAG}${kind}.apk"
+          cp "$src" "$apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$apk" --clobber
+          else
+            gh release create "$TAG" "$apk" --title "Lunora $TAG" --generate-notes --verify-tag
+          fi
