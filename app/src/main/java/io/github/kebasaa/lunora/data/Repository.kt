@@ -8,6 +8,7 @@ import io.github.kebasaa.lunora.core.analysis.HeuristicStager
 import io.github.kebasaa.lunora.core.analysis.LegacyTimeline
 import io.github.kebasaa.lunora.core.analysis.Movement
 import io.github.kebasaa.lunora.core.analysis.MovementSource
+import io.github.kebasaa.lunora.core.analysis.MovementFusion
 import io.github.kebasaa.lunora.core.analysis.Segment
 import io.github.kebasaa.lunora.core.analysis.SleepSummary
 import io.github.kebasaa.lunora.core.analysis.Stage
@@ -72,10 +73,12 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         val end = s.endMs ?: return
         val events = dao.events(id)
         val soundBased = s.movementSource != "accelerometer"
-        val movements = events.filter { it.type == "movement" || it.type == "movementDelayed" }.map {
+        val stored = events.filter { it.type == "movement" || it.type == "movementDelayed" }.map {
             Movement(it.timeMs, (it.value ?: 0f).toDouble(), it.type == "movementDelayed",
                 if (it.meta?.contains("accel") == true) MovementSource.ACCEL else MovementSource.MIC)
         }
+        // Hybrid nights (and microphone nights with a motion fallback after a restart): one fused stream (04 §1).
+        val movements = if (soundBased) MovementFusion.fuse(stored) else stored
         val timeline = LegacyTimeline.compute(movements, s.startMs, end, soundBased)
         var segments: List<Segment> = timeline.segments(s.startMs, end)
         var version = LegacyTimeline.VERSION

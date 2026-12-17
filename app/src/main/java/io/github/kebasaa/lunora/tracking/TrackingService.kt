@@ -46,6 +46,7 @@ import io.github.kebasaa.lunora.data.ClipEntity
 import io.github.kebasaa.lunora.data.ClipRetention
 import io.github.kebasaa.lunora.data.EventEntity
 import io.github.kebasaa.lunora.data.MovementSourceSetting
+import io.github.kebasaa.lunora.core.analysis.MovementSource
 import io.github.kebasaa.lunora.data.SessionEntity
 import io.github.kebasaa.lunora.data.SessionNoteEntity
 import io.github.kebasaa.lunora.data.SoundEventEntity
@@ -144,6 +145,7 @@ class TrackingService : Service() {
     private val pending = ArrayList<EventEntity>()
     private val soundPending = ArrayList<SoundEventEntity>()
     private var lastMovementMs = 0L
+    private val liveMerger = io.github.kebasaa.lunora.core.analysis.LiveMovementMerger()
     private var ringingSince = 0L
     private var lightPeak = -1f
     private var freeSpaceOk = true
@@ -487,6 +489,9 @@ class TrackingService : Service() {
         // In hybrid mode both sources feed the rule; in microphone mode only sound, in accelerometer mode only motion.
         val feeds = r.source == "hybrid" || (r.source == "accelerometer") == (source == "accel") || !micActive
         if (!feeds) return
+        // Hybrid: a movement both heard and felt counts once for the smart-wake rule.
+        if (r.source == "hybrid" && micActive &&
+            !liveMerger.accept(e.time, if (source == "accel") MovementSource.ACCEL else MovementSource.MIC)) return
         val ru = rule ?: return
         val a = alarm ?: return
         if (a.state != AlarmState.TRACKED && a.state != AlarmState.INITIALIZED) return
