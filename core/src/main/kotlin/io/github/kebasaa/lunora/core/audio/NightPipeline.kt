@@ -1,0 +1,213 @@
+package io.github.kebasaa.lunora.core.audio
+
+import io.github.kebasaa.lunora.core.alarm.MovementEvent
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToLong
+
+/** Optional open classifier (e.g. YAMNet): per 10 s chunk, per-class probabilities on the 92.70 ms grid. */
+fun interface ChunkClassifier {
+    /** [audio] is the chunk at 44.1 kHz mono; returns per-class arrays of [frames] values (missing = 0). */
+    fun classify(audio: FloatArray, frames: Int): Map<SoundClass, DoubleArray>
+}
+
+interface PipelineListener {
+    fun onMovement(e: MovementEvent, sound: SoundEvent) {}
+    fun onSoundEvent(e: SoundEvent) {}
+    fun onLevelBlock(b: LevelStats.Block) {}
+    fun onBreathing(timeMs: Long, estimate: BreathingRate.Estimate) {}
+    fun onHealth(state: AudioHealth.State, sinceMs: Long?) {}
+    fun onClip(event: SoundEvent, rule: String, audio: FloatArray, onsetOffsetMs: Long) {}
+}
+
+/**
+ * The night's live audio pipeline (03): 100 ms frames in; levels, sound events, movement, breathing and clips out.
+ * Pure Kotlin; the service feeds it from AudioRecord.
+ */
+class NightPipeline(
+    private val sessionStartMs: Long,
+    levelOffsetDb: Double,
+    private val listener: PipelineListener,
+    private val classifier: ChunkClassifier? = null,
+    /** Whether clips may be recorded now (detection on, delay passed, no sleep aid, space left). */
+    private val clipsAllowed: (Long) -> Boolean = { it - sessionStartMs >= RECORDING_DELAY_MS },
+    private val isAsleep: (Long) -> Boolean = { false },
+    private val sleepAidActive: () -> Boolean = { false },
+    private val calibration: Map<SoundClass, Pair<Double, Double>> = DEFAULT_CALIBRATION,
+    random01: () -> Double = Math::random,
+) {
+    private val front = MelFrontEnd(levelOffsetDb)
+    private val dsp = DspDetector()
+    val levels = LevelStats()
+    val health = AudioHealth()
+    val router = EventRouter()
+    private val selector = ClipSelector(random01)
+    private val trackers = SoundClass.entries.associateWith { EventTracker(it) }
+
+    private val frames = MelFrontEnd.EVENT_FRAMES_PER_CHUNK
+    private val dspMove = DoubleArray(frames)
+    private val dspSnore = DoubleArray(frames)
+    private var chunkFrame = 0
+    private var eventFrameIndex = 0L
+    private val chunkAudio = FloatArray(MelFrontEnd.CHUNK_MEL_FRAMES * MelFrontEnd.HOP + MelFrontEnd.N_FFT)
+    private var chunkAudioLen = 0
+
+    // Ring of the last 30 s of audio for clip extraction.
+    private val ring = FloatArray(SAMPLE_RATE * 30)
+    private var ringTotal = 0L
+    private var firstSampleMs = Long.MIN_VALUE
+
+    private val breathEnv = DspDetector.Ring(BREATH_WINDOW)
+    private val moveHist = DspDetector.Ring(BREATH_WINDOW)
+    private var sinceBreath = 0
+    private val recentSpl = DspDetector.Ring(DspDetector.WINDOW_60S)
+
+    private val pendingClips = ArrayList<Pair<SoundEvent, String>>()
+    private var pendingSnore: SoundEvent? = null
+    private var snoreAudio: Triple<SoundEvent, FloatArray, Long>? = null
+    private var blockStartMs: Long? = null
+    private var stopped = false
+
+    val soundEvents = ArrayList<SoundEvent>()
+    val breathing = ArrayList<Pair<Long, BreathingRate.Estimate>>()
+    var frameCount = 0L
+        private set
+
+    fun eventFrameMs(i: Long) = firstSampleMs + (i * MelFrontEnd.EVENT_FRAME_SECONDS * 1000).roundToLong()
+
+    /** Feed one capture frame (normally 4 410 samples) with its wall-clock start/end. */
+    fun frame(x: FloatArray, n: Int, startMs: Long, endMs: Long) {
+        if (stopped) return
+        if (firstSampleMs == Long.MIN_VALUE) firstSampleMs = startMs
+        frameCount++
+        health.frame(x, n, startMs, endMs)?.let { listener.onHealth(it, health.unhealthySinceMs) }
+        for (i in 0 until n) { ring[(ringTotal % ring.size).toInt()] = x[i]; ringTotal++ }
+        val copy = min(n, chunkAudio.size - chunkAudioLen)
+        System.arraycopy(x, 0, chunkAudio, chunkAudioLen, copy)
+        chunkAudioLen += copy
+        front.process(x, n) { mf ->
+            recentSpl.add(mf.splDb.toDouble())
+            levels.push(mf.splDb, startMs)?.let(listener::onLevelBlock)
+            dsp.push(mf)?.let { onEventFrame(it) }
+        }
+    }
+
+    private fun onEventFrame(o: DspDetector.Output) {
+        dspMove[chunkFrame] = o.movement
+        dspSnore[chunkFrame] = o.snore
+        breathEnv.add(o.breathEnv)
+        moveHist.add(o.movement)
+        chunkFrame++
+        eventFrameIndex++
+        sinceBreath++
+        if (sinceBreath >= BREATH_WINDOW / 2 && breathEnv.size >= BREATH_WINDOW) {
+            sinceBreath = 0
+            val mv = moveHist.toArray()
+            val half = mv.copyOfRange(mv.size / 2, mv.size)
+            val est = BreathingRate.estimate(breathEnv.toArray(), movementFraction = half.count { it > 0.5 }.toDouble() / half.size)
+            val t = eventFrameMs(eventFrameIndex)
+            breathing += t to est
+            listener.onBreathing(t, est)
+        }
+        if (chunkFrame == frames) closeChunk()
+    }
+
+    private fun cal(c: SoundClass, p: Double): Double {
+        val (a, b) = calibration[c] ?: (1.0 to 0.0)
+        return (a * p + b).coerceIn(0.0, 1.0)
+    }
+
+    private fun closeChunk() {
+        val chunkStartIdx = eventFrameIndex - frames
+        val ml = classifier?.classify(chunkAudio.copyOf(chunkAudioLen), frames)
+        val probs = HashMap<SoundClass, DoubleArray>()
+        probs[SoundClass.MOVEMENT] = DoubleArray(frames) { max(dspMove[it], ml?.get(SoundClass.MOVEMENT)?.get(it) ?: 0.0) }
+        probs[SoundClass.SNORING] = DoubleArray(frames) { i ->
+            val y = ml?.get(SoundClass.SNORING)?.get(i)?.let { cal(SoundClass.SNORING, it) }
+            if (y == null) dspSnore[i] else max(y, 0.5 * dspSnore[i] + 0.5 * y)
+        }
+        ml?.forEach { (c, p) -> if (c != SoundClass.MOVEMENT && c != SoundClass.SNORING) probs[c] = DoubleArray(frames) { cal(c, p.getOrElse(it) { 0.0 }) } }
+
+        val chunkEvents = ArrayList<SoundEvent>()
+        for (i in 0 until frames) {
+            val t = eventFrameMs(chunkStartIdx + i)
+            for ((c, p) in probs) {
+                val e = trackers.getValue(c).push(p[i], t) ?: continue
+                handleEvent(e)?.let { chunkEvents += it }
+            }
+        }
+        chunkFrame = 0
+        chunkAudioLen = 0
+        clips(chunkEvents)
+    }
+
+    private fun handleEvent(raw: SoundEvent): SoundEvent? {
+        var e = raw
+        if (e.cls == SoundClass.TALKING && e.durationS < 10 && isAsleep(e.startMs)) e = e.copy(cls = SoundClass.SLEEP_TALKING)
+        if (e.cls == SoundClass.MOVEMENT && sleepAidActive()) {
+            val med = recentSpl.percentile(0.5)
+            if (recentSpl.toArray().max() - med <= 10) return null
+        }
+        if (!router.route(e)) return null
+        soundEvents += e
+        listener.onSoundEvent(e)
+        if (e.cls == SoundClass.MOVEMENT) {
+            listener.onMovement(MovementEvent(e.startMs, e.score, isNew = true), e)
+        }
+        return e
+    }
+
+    private fun clips(events: List<SoundEvent>) {
+        // Extract clips picked in the previous batch (now with post-roll available).
+        for ((e, rule) in pendingClips) extract(e)?.let { (a, off) -> listener.onClip(e, rule, a, off) }
+        pendingClips.clear()
+        pendingSnore?.let { s -> extract(s)?.let { snoreAudio = Triple(s, it.first, it.second) } }
+        pendingSnore = null
+
+        val now = eventFrameMs(eventFrameIndex)
+        if (!clipsAllowed(now)) return
+        val bs = blockStartMs ?: now.also { blockStartMs = it }
+        if (now - bs >= 3_600_000) { endBlock(); blockStartMs = now }
+        val before = selector.currentSnore
+        selector.batch(events)?.let { pendingClips += it.event to it.rule }
+        if (selector.currentSnore !== before) pendingSnore = selector.currentSnore
+    }
+
+    private fun endBlock() {
+        val s = selector.endBlock() ?: return
+        val a = snoreAudio
+        if (a != null && a.first == s.event) listener.onClip(s.event, "random", a.second, a.third)
+        snoreAudio = null
+    }
+
+    /** Audio around [e] from the ring: 1 s pre-roll, max 10 s. Returns (audio, onset offset ms). */
+    private fun extract(e: SoundEvent): Pair<FloatArray, Long>? {
+        val avail = min(ringTotal, ring.size.toLong()).toInt()
+        val ringStartSample = ringTotal - avail
+        val onsetSample = ((e.startMs - firstSampleMs) * SAMPLE_RATE / 1000)
+        val rel = (onsetSample - ringStartSample).toInt()
+        if (rel < 0 || rel >= avail) return null
+        val start = max(0, rel - SAMPLE_RATE * ClipAudio.PRE_ROLL_MS.toInt() / 1000)
+        val len = min(ClipAudio.MAX_SAMPLES, avail - start)
+        val out = FloatArray(len) { ring[((ringStartSample + start + it) % ring.size).toInt()] }
+        return out to (rel - start) * 1000L / SAMPLE_RATE
+    }
+
+    /** Alarm started: stop analysing sound (03 §7). */
+    fun stopForAlarm() { stopped = true }
+
+    /** Session end: close open events, flush level block and the snore clip. */
+    fun finish(endMs: Long) {
+        for (t in trackers.values) t.flush(endMs)?.let { handleEvent(it) }
+        levels.close(endMs)?.let(listener::onLevelBlock)
+        if (blockStartMs != null) endBlock()
+        stopped = true
+    }
+
+    companion object {
+        const val SAMPLE_RATE = 44_100
+        const val RECORDING_DELAY_MS = 3_600_000L
+        val BREATH_WINDOW = (60 / MelFrontEnd.EVENT_FRAME_SECONDS).toInt()
+        val DEFAULT_CALIBRATION = mapOf(SoundClass.SNORING to (1.5 to 0.0))
+    }
+}
