@@ -13,6 +13,7 @@ enum class SoundClass(val listThreshold: Double, val clipThreshold: Double) {
     BABY(9.99, 9.99),
     BREATHING(100.0, 100.0),
     SNEEZING(100.0, 100.0),
+    THROAT_CLEARING(100.0, 100.0),
     ELECTRIC(100.0, 100.0),
     MUSIC(100.0, 100.0),
     ANIMALS(100.0, 100.0),

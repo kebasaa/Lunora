@@ -9,7 +9,7 @@
 | Storage | Room (SQLite) + SharedPreferences | Typed queries and migrations; all data stays in app-private storage. |
 | Background | Foreground `Service` + `AlarmManager.setAlarmClock` + broadcast receivers | The only APIs that give exact, Doze-exempt alarms and an all-night microphone. WorkManager is used for nothing time-critical. |
 | Audio | `AudioRecord` (PCM 16-bit mono, 44.1 kHz) + own DSP in `:core` | No native code to build; testable on the JVM. |
-| Sound classifier | DSP rules in `:core`; an open model (e.g. YAMNet, Apache-2.0) can plug into the `ChunkClassifier` interface | v1 ships DSP only (decisions.md D5). |
+| Sound classifier | YAMNet (Apache-2.0, TFLite on LiteRT) behind the `ChunkClassifier` interface, fused with the DSP rules in `:core` | Resampling, class mapping, grid interpolation and fusion are pure Kotlin in `:core` and unit-tested; `:app` holds only the interpreter wrapper (decisions.md D23). |
 | Health | Health Connect client (Apache-2.0, AndroidX) | Not Google Play Services; works on de-Googled devices that have Health Connect. |
 | Build | Gradle 8.14 wrapper, AGP 8.10, GitHub Actions | Built only in CI. |
 

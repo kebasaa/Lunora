@@ -70,7 +70,32 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
     }
+    // The YAMNet model is memory-mapped from the APK, so it must be stored uncompressed.
+    androidResources { noCompress += "tflite" }
 }
+
+// YAMNet model assets are committed with their licence (docs/decisions.md D23); refuse to build if they differ
+// from the published files.
+val yamnetChecksums = mapOf(
+    "yamnet.tflite" to "10c95ea3eb9a7bb4cb8bddf6feb023250381008177ac162ce169694d05c317de",
+    "yamnet_class_map.csv" to "cdf24d193e196d9e95912a2667051ae203e92a2ba09449218ccb40ef787c6df2",
+)
+val verifyYamnetAssets by tasks.registering {
+    description = "Checks the SHA-256 of the bundled YAMNet model and class map."
+    val dir = layout.projectDirectory.dir("src/main/assets/yamnet")
+    val files = yamnetChecksums.keys.map { dir.file(it) }
+    val expected = yamnetChecksums
+    inputs.files(files)
+    doLast {
+        for (f in files) {
+            val file = f.asFile
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+            val actual = digest.joinToString("") { "%02x".format(it) }
+            check(actual == expected.getValue(file.name)) { "${file.name}: SHA-256 $actual does not match the published file" }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyYamnetAssets) }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
@@ -92,6 +117,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     implementation(libs.health.connect)
+    implementation(libs.litert)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)

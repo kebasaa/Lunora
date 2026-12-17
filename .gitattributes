@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Third-party model assets are stored byte-for-byte so their SHA-256 checksums hold.
+*.tflite binary
+app/src/main/assets/yamnet/** -text

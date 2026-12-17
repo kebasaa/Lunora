@@ -42,7 +42,7 @@ class NightPipeline(
     val health = AudioHealth()
     val router = EventRouter()
     private val selector = ClipSelector(random01)
-    private val trackers = SoundClass.entries.associateWith { EventTracker(it) }
+    private val trackers = SoundClass.entries.associateWith { EventTracker(it, detectorOf(it, classifier != null)) }
 
     private val frames = MelFrontEnd.EVENT_FRAMES_PER_CHUNK
     private val dspMove = DoubleArray(frames)
@@ -112,21 +112,11 @@ class NightPipeline(
         if (chunkFrame == frames) closeChunk(frames)
     }
 
-    private fun cal(c: SoundClass, p: Double): Double {
-        val (a, b) = calibration[c] ?: (1.0 to 0.0)
-        return (a * p + b).coerceIn(0.0, 1.0)
-    }
-
     private fun closeChunk(frames: Int) {
         val chunkStartIdx = eventFrameIndex - frames
-        val ml = classifier?.classify(chunkAudio.copyOf(chunkAudioLen), frames)
-        val probs = HashMap<SoundClass, DoubleArray>()
-        probs[SoundClass.MOVEMENT] = DoubleArray(frames) { max(dspMove[it], ml?.get(SoundClass.MOVEMENT)?.get(it) ?: 0.0) }
-        probs[SoundClass.SNORING] = DoubleArray(frames) { i ->
-            val y = ml?.get(SoundClass.SNORING)?.get(i)?.let { cal(SoundClass.SNORING, it) }
-            if (y == null) dspSnore[i] else max(y, 0.5 * dspSnore[i] + 0.5 * y)
-        }
-        ml?.forEach { (c, p) -> if (c != SoundClass.MOVEMENT && c != SoundClass.SNORING) probs[c] = DoubleArray(frames) { cal(c, p.getOrElse(it) { 0.0 }) } }
+        // A failing classifier must not end the night: fall back to DSP for this chunk.
+        val ml = classifier?.let { runCatching { it.classify(chunkAudio.copyOf(chunkAudioLen), frames) }.getOrNull() }
+        val probs = ScoreFusion.fuse(frames, dspMove, dspSnore, ml, calibration)
 
         val chunkEvents = ArrayList<SoundEvent>()
         for (i in 0 until frames) {
@@ -209,6 +199,14 @@ class NightPipeline(
         const val SAMPLE_RATE = 44_100
         const val RECORDING_DELAY_MS = 3_600_000L
         val BREATH_WINDOW = (60 / MelFrontEnd.EVENT_FRAME_SECONDS).toInt()
+        /** 03 §3.5 A: YAMNet under-scores quiet snoring, so snoring starts at a = 1.5. [G] */
         val DEFAULT_CALIBRATION = mapOf(SoundClass.SNORING to (1.5 to 0.0))
+
+        /** The `detector` stored with each event: which detector(s) produced the class's frame scores. */
+        fun detectorOf(c: SoundClass, hasClassifier: Boolean): String = when {
+            !hasClassifier -> "dsp"
+            c == SoundClass.MOVEMENT || c == SoundClass.SNORING -> "yamnet+dsp"
+            else -> "yamnet"
+        }
     }
 }

@@ -5,10 +5,12 @@ import android.content.Intent
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import io.github.kebasaa.lunora.core.audio.ChunkClassifier
 import io.github.kebasaa.lunora.data.LunoraDb
 import io.github.kebasaa.lunora.data.Repository
 import io.github.kebasaa.lunora.data.Settings
 import io.github.kebasaa.lunora.tracking.TrackingState
+import io.github.kebasaa.lunora.tracking.YamnetTflite
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
@@ -20,14 +22,14 @@ class LunoraApp : Application() {
     val db by lazy { LunoraDb.create(this) }
     val repo by lazy { Repository(this, db, settings) }
     val tracking = TrackingState()
-    /** Optional open sound classifier; null = DSP only. */
     /** Set by deep links / shortcuts for the next start. */
     var pendingStartMethod: String = "button"
     var autoStart = false
     /** Bumped on each shortcut / reminder launch so an already-open start screen reacts too. */
     val launchTick = kotlinx.coroutines.flow.MutableStateFlow(0)
     val pendingNotes = ArrayList<Long>()
-    var classifier: io.github.kebasaa.lunora.core.audio.ChunkClassifier? = null
+    /** Open sound classifier (YAMNet, D23), loaded on first use; null = DSP only (model failed to load). */
+    val classifier: ChunkClassifier? by lazy { YamnetTflite.load(this) }
 
     override fun onCreate() {
         super.onCreate()
