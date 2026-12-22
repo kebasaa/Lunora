@@ -24,6 +24,8 @@ class TrackingState {
     ) {
         val ringing get() = alarm?.state == AlarmState.FIRED
         val snoozed get() = alarm?.state == AlarmState.SNOOZED
+        /** An alarm without tracking. */
+        val alarmOnly get() = source == io.github.kebasaa.lunora.alarm.AlarmOnly.SOURCE
     }
 
     private val _live = MutableStateFlow<Live?>(null)
@@ -41,6 +43,7 @@ data class Recovery(
     val sessionId: String,
     val startMs: Long,
     val zone: String,
+    /** "microphone", "accelerometer", "hybrid", or "none" for an alarm without tracking. */
     val source: String,
     val alarm: AlarmData? = null,
     /** Local wall-clock alarm (ISO date-time) for time-zone changes. */

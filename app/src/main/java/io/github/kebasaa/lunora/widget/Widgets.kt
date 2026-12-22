@@ -13,8 +13,10 @@ import android.service.quicksettings.TileService
 import android.widget.RemoteViews
 import io.github.kebasaa.lunora.MainActivity
 import io.github.kebasaa.lunora.R
+import io.github.kebasaa.lunora.alarm.AlarmOnly
 import io.github.kebasaa.lunora.core.alarm.AlarmType
 import io.github.kebasaa.lunora.data.Settings
+import io.github.kebasaa.lunora.tracking.NightMode
 import io.github.kebasaa.lunora.tracking.RecoveryStore
 import io.github.kebasaa.lunora.tracking.TrackingService
 import java.text.DateFormat
@@ -25,20 +27,22 @@ import java.util.Date
 
 /** What the widget and the tile show: the running night, or tonight's alarm (08 §10.4). */
 internal object WidgetState {
-    data class View(val tracking: Boolean, val title: String, val sub: String)
+    /** [tracking]: a night is running. [alarmOnly]: it is only an alarm, without tracking. */
+    data class View(val tracking: Boolean, val title: String, val sub: String, val alarmOnly: Boolean = false)
 
     fun of(c: Context): View {
         val rec = RecoveryStore(c).load()
         if (rec != null) {
             val since = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(rec.startMs))
             val alarm = rec.alarm?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.deadline)) }
+            if (rec.source == AlarmOnly.SOURCE) return View(true, alarm ?: "–", c.getString(R.string.widget_alarm_set), alarmOnly = true)
             return View(true, c.getString(R.string.widget_tracking), c.getString(R.string.widget_since, since) + (alarm?.let { " · ⏰ $it" } ?: ""))
         }
         val s = Settings(c)
         if (s.alarmType == AlarmType.NONE) return View(false, c.getString(R.string.widget_no_alarm), c.getString(R.string.widget_tap_start))
         val fmt = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
         val t = LocalTime.of(s.alarmMinutes / 60, s.alarmMinutes % 60)
-        val sub = if (s.alarmType == AlarmType.SMART && s.windowSeconds > 0)
+        val sub = if (s.alarmType == AlarmType.SMART && s.windowSeconds > 0 && NightMode.canTrack(c, s))
             c.getString(R.string.widget_window, t.minusSeconds(s.windowSeconds.toLong()).format(fmt)) else c.getString(R.string.widget_exact)
         return View(false, t.format(fmt), sub)
     }
@@ -91,8 +95,8 @@ class TrackingTile : TileService() {
         val v = WidgetState.of(this)
         qsTile?.apply {
             state = if (v.tracking) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            label = getString(if (v.tracking) R.string.tile_stop else R.string.tile_start)
-            if (Build.VERSION.SDK_INT >= 29) subtitle = if (v.tracking) v.sub else v.title
+            label = getString(if (v.alarmOnly) R.string.tile_cancel else if (v.tracking) R.string.tile_stop else R.string.tile_start)
+            if (Build.VERSION.SDK_INT >= 29) subtitle = if (v.tracking && !v.alarmOnly) v.sub else v.title
             icon = Icon.createWithResource(this@TrackingTile, R.drawable.ic_stat_moon)
             updateTile()
         }
@@ -104,7 +108,7 @@ class TrackingTile : TileService() {
     override fun onClick() {
         super.onClick()
         if (WidgetState.of(this).tracking) {
-            TrackingService.send(this, TrackingService.ACTION_STOP)
+            if (AlarmOnly.pending(this) != null) AlarmOnly.cancel(this) else TrackingService.send(this, TrackingService.ACTION_STOP)
             qsTile?.apply { state = Tile.STATE_INACTIVE; label = getString(R.string.tile_start); updateTile() }
             return
         }

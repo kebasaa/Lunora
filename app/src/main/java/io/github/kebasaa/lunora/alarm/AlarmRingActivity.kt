@@ -38,7 +38,6 @@ import io.github.kebasaa.lunora.ui.fmtClock
 import io.github.kebasaa.lunora.ui.theme.LunoraTheme
 import io.github.kebasaa.lunora.ui.theme.Night
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** Ringing / snoozed screen over the lock screen (05 §5.2, 08 §4). */
 class AlarmRingActivity : ComponentActivity() {
@@ -54,7 +53,8 @@ class AlarmRingActivity : ComponentActivity() {
                 var now by remember { mutableStateOf(System.currentTimeMillis()) }
                 var mood by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
-                LaunchedEffect(live) { if (live == null && !mood) finish() }
+                // The service may still be starting; a moment later there is either an alarm to show or nothing to do.
+                LaunchedEffect(live == null) { if (live == null && !mood) { delay(1_500); finish() } }
                 val l = live
                 val a = l?.alarm
                 val snoozed = l?.snoozed == true
@@ -84,7 +84,7 @@ class AlarmRingActivity : ComponentActivity() {
                             if (canSnooze) OutlinedButton(onClick = { TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_SNOOZE, fromUi = true) },
                                 Modifier.fillMaxWidth().height(64.dp)) { Text("Snooze", fontSize = 20.sp) }
                             Button(onClick = {
-                                val valid = l != null && (System.currentTimeMillis() - l.startMs >= 15 * 60_000 || app.settings.keepShortSessions)
+                                val valid = l != null && !l.alarmOnly && (System.currentTimeMillis() - l.startMs >= 15 * 60_000 || app.settings.keepShortSessions)
                                 if (app.settings.moodPrompt && valid) { mood = true; TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_STOP_SOUND, fromUi = true) }
                                 else stop(null)
                             }, Modifier.fillMaxWidth().height(72.dp)) { Text("I'm up", fontSize = 22.sp) }
@@ -97,14 +97,11 @@ class AlarmRingActivity : ComponentActivity() {
 
     private fun stop(mood: String?) {
         val app = application as LunoraApp
-        val id = app.tracking.live.value?.sessionId
-        TrackingService.send(this, TrackingService.ACTION_STOP, fromUi = true)
-        if (id != null && mood != null) app.appScope.launch {
-            // The service stores the session; record the mood once it exists in its final state.
-            repeat(40) { if (app.tracking.live.value == null) return@repeat; delay(250) }
-            app.db.sessions().get(id)?.let { app.db.sessions().upsert(it.copy(mood = mood)) }
-        }
-        getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this, null)
+        val live = app.tracking.live.value
+        TrackingService.stop(this, mood)
+        // Only a night that is kept has a page to show: not an alarm without tracking, and not a very short night.
+        val id = live?.takeIf { !it.alarmOnly && (app.settings.keepShortSessions || System.currentTimeMillis() - it.startMs >= 15 * 60_000) }?.sessionId
+        if (id != null) getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this, null)
         if (id != null) startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "journal:$id").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }

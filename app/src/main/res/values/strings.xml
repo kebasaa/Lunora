@@ -24,6 +24,11 @@
     <string name="mic_problem_text">Lunora has not heard any audio for a while. Another app may be using the microphone.</string>
     <string name="alarm_failed_title">Last night\'s alarm did not ring</string>
     <string name="alarm_failed_text">The phone may have stopped Lunora in the background. Check battery optimisation in Settings.</string>
+    <string name="alarm_missed_title">An alarm was missed</string>
+    <string name="alarm_missed_text">The phone was off when the alarm was due.</string>
+    <string name="battery_stop_title">Tracking stopped to save battery</string>
+    <string name="battery_stop_alarm">The battery was below 20 %. The night so far is saved, and the alarm will still ring at %1$s.</string>
+    <string name="battery_stop_no_alarm">The battery was below 20 %. The night so far is saved.</string>
     <string name="report_ready_title">Your week in sleep</string>
     <string name="report_ready_text">%1$d nights recorded. Tap to see how your week went.</string>
     <string name="sleep_aid">Sleep sounds</string>
@@ -43,10 +48,12 @@
     <string name="widget_since">since %1$s</string>
     <string name="widget_no_alarm">No alarm</string>
     <string name="widget_tap_start">Tap Start to track the night</string>
+    <string name="widget_alarm_set">alarm set, no tracking</string>
     <string name="widget_window">smart window from %1$s</string>
     <string name="widget_exact">exact alarm</string>
     <string name="widget_open">Open</string>
     <string name="widget_start">Start</string>
     <string name="tile_start">Start night</string>
+    <string name="tile_cancel">Cancel alarm</string>
     <string name="tile_stop">Stop night</string>
 </resources>

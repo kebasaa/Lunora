@@ -84,7 +84,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                     if (source != MovementSourceSetting.MICROPHONE) { step++; return@Column }
                     Text("Microphone", style = MaterialTheme.typography.headlineSmall)
                     Text("Sound is analysed on the phone as it happens. Only short clips you can review are saved, never the whole night.")
-                    Button(onClick = { perm.launch(Manifest.permission.RECORD_AUDIO) }, Modifier.fillMaxWidth()) { Text("Allow microphone") }
+                    Button(onClick = { s.micAsked = true; perm.launch(Manifest.permission.RECORD_AUDIO) }, Modifier.fillMaxWidth()) { Text("Allow microphone") }
                     TextButton(onClick = ::next) { Text("Skip") }
                 }
                 3 -> {

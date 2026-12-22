@@ -20,6 +20,8 @@ enum class MovementSourceSetting { MICROPHONE, ACCELEROMETER, HYBRID }
 enum class ClipRetention(val nights: Int?) { NEVER(0), ONE(1), TWENTY(20), HUNDRED(100), FOREVER(null) }
 /** Fade-in lengths. Stored by name, so the names stay as they are. */
 enum class FadeIn(val ms: Long) { OFF(0), SHORT(30_000), STANDARD(60_000), SLOW(180_000) }
+/** What Start does when the phone isn't plugged in. */
+enum class UnpluggedStart { ASK, ALARM_ONLY, TRACK }
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /** All user settings (09 §2), stored in SharedPreferences so receivers and services can read them synchronously. */
@@ -88,6 +90,17 @@ class Settings(context: Context) {
         set(v) = put { putBoolean("gestureHintSeen", v) }
 
     // Tracking
+    /** Sleep phases and night sounds. Off, or without the microphone permission, a night only has its alarm. */
+    var trackingEnabled: Boolean
+        get() = prefs.getBoolean("trackingEnabled", true)
+        set(v) = put { putBoolean("trackingEnabled", v) }
+    var unpluggedStart: UnpluggedStart
+        get() = UnpluggedStart.valueOf(str("unpluggedStart", UnpluggedStart.ASK.name))
+        set(v) = put { putString("unpluggedStart", v.name) }
+    /** The microphone was asked for once; after a refusal Start doesn't ask again. */
+    var micAsked: Boolean
+        get() = prefs.getBoolean("micAsked", false)
+        set(v) = put { putBoolean("micAsked", v) }
     var movementSource: MovementSourceSetting
         get() = MovementSourceSetting.valueOf(str("movementSource", MovementSourceSetting.MICROPHONE.name))
         set(v) = put { putString("movementSource", v.name) }
@@ -144,7 +157,7 @@ class Settings(context: Context) {
 
     // Journal
     var notesPrompt: Boolean
-        get() = prefs.getBoolean("notesPrompt", true)
+        get() = prefs.getBoolean("notesPrompt", false)
         set(v) = put { putBoolean("notesPrompt", v) }
     var carryOverNotes: Boolean
         get() = prefs.getBoolean("carryOverNotes", false)
@@ -170,9 +183,10 @@ class Settings(context: Context) {
     var temperatureUnit: String
         get() = str("temperatureUnit", "auto")
         set(v) = put { putString("temperatureUnit", v) }
+    /** Until a goal is saved, every day is off: no reminders, and nights aren't judged against a goal nobody set. */
     var goals: List<DayGoal>
         get() = prefs.getString("goals", null)?.let { runCatching { json.decodeFromString<List<DayGoal>>(it) }.getOrNull() }
-            ?: defaultGoals()
+            ?: defaultGoals().map { it.copy(enabled = false) }
         set(v) = put { putString("goals", json.encodeToString(v)) }
     var bedtimeReminderMinutes: Int
         get() = prefs.getInt("bedtimeReminderMinutes", 45)

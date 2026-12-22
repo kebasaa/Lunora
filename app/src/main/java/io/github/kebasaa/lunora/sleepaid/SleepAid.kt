@@ -145,8 +145,10 @@ class SleepAidService : Service() {
         val stop = when {
             timer > 0 -> now >= startedAt + timer * 60_000L
             timer == 0 -> {
-                val live = (application as LunoraApp).tracking.live.value
-                SleepAid.intelligentShouldStop(now - startedAt, recentMoves(live?.movements ?: 0))
+                val live = (application as LunoraApp).tracking.live.value?.takeIf { !it.alarmOnly }
+                // Without tracking nobody knows when sleep begins: stop after half an hour.
+                if (live == null) now - startedAt >= 30 * 60_000L
+                else SleepAid.intelligentShouldStop(now - startedAt, recentMoves(live.movements))
             }
             else -> false
         }

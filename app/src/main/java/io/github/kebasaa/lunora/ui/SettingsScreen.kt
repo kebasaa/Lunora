@@ -43,6 +43,7 @@ import io.github.kebasaa.lunora.data.Exporter
 import io.github.kebasaa.lunora.data.FadeIn
 import io.github.kebasaa.lunora.data.MovementSourceSetting
 import io.github.kebasaa.lunora.data.NoteEntity
+import io.github.kebasaa.lunora.data.UnpluggedStart
 import io.github.kebasaa.lunora.health.HealthSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -149,6 +150,8 @@ fun SettingsScreen(modifier: Modifier, open: (String) -> Unit) {
             GoalEditor(bed, wake, days, { bed = it; save() }, { wake = it; save() }, { days = it; save() })
         }
         Section("Tracking") {
+            SwitchRow("Track sleep phases and sounds", s.trackingEnabled, "Off, a night only has its alarm") { s.trackingEnabled = it }
+            Choice("When the phone isn't plugged in", listOf(UnpluggedStart.ASK to "Ask", UnpluggedStart.ALARM_ONLY to "Alarm only", UnpluggedStart.TRACK to "Track anyway"), s.unpluggedStart) { s.unpluggedStart = it }
             Choice("Notice movement with", listOf(MovementSourceSetting.MICROPHONE to "Microphone", MovementSourceSetting.ACCELEROMETER to "Motion sensor",
                 MovementSourceSetting.HYBRID to "Both"), s.movementSource) { s.movementSource = it }
             SwitchRow("Show sleep stages (estimate)", s.sleepStages) { s.sleepStages = it }

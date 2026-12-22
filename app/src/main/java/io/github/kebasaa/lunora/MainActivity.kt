@@ -18,12 +18,15 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import io.github.kebasaa.lunora.alarm.AlarmOnly
+import io.github.kebasaa.lunora.alarm.AlarmRingActivity
 import io.github.kebasaa.lunora.ui.JournalScreen
 import io.github.kebasaa.lunora.ui.NightDetailScreen
 import io.github.kebasaa.lunora.ui.NightScreen
@@ -52,14 +55,17 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handle(intent)
         val app = application as LunoraApp
+        if (app.tracking.live.value == null) AlarmOnly.publish(this)
         setContent {
             LunoraTheme {
                 var onboarded by androidx.compose.runtime.remember { mutableStateOf(app.settings.onboardingDone) }
                 val live by app.tracking.live.collectAsState()
+                val awake = live?.alarmOnly == true && (live?.ringing == true || live?.snoozed == true)
+                LaunchedEffect(awake) { if (awake) startActivity(Intent(this@MainActivity, AlarmRingActivity::class.java)) }
                 when {
                     nav.top == "privacy" -> io.github.kebasaa.lunora.ui.PrivacyScreen(onBack = { if (!nav.pop() || nav.stack.isEmpty() && isPrivacyLaunch) finish() })
                     !onboarded -> OnboardingScreen { app.settings.onboardingDone = true; onboarded = true }
-                    live != null && nav.top != "sleepaid" -> NightScreen(live!!, onSleepAid = { nav.push("sleepaid") })
+                    live?.alarmOnly == false && nav.top !in setOf("sleepaid", "programmes") -> NightScreen(live!!, onSleepAid = { nav.push("sleepaid") })
                     else -> Main(nav)
                 }
             }
@@ -74,7 +80,8 @@ class MainActivity : ComponentActivity() {
         // service may also take the microphone back after a restart in the background.
         window.decorView.postDelayed({
             val app = application as LunoraApp
-            if (app.tracking.live.value != null || io.github.kebasaa.lunora.tracking.RecoveryStore(this).load() != null) {
+            if (AlarmOnly.pending(this) != null) AlarmOnly.restore(this, ringLate = false)
+            else if (app.tracking.live.value != null || io.github.kebasaa.lunora.tracking.RecoveryStore(this).load() != null) {
                 io.github.kebasaa.lunora.tracking.TrackingService.send(this, io.github.kebasaa.lunora.tracking.TrackingService.ACTION_MAINTAIN, fromUi = true)
             }
         }, 300)

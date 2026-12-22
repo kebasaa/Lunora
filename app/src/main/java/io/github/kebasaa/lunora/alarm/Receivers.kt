@@ -59,12 +59,20 @@ class SystemEventsReceiver : BroadcastReceiver() {
         AlarmScheduler.scheduleReminder(c, app.settings)
         if (!DirectBoot.unlocked(c)) {
             // LOCKED_BOOT_COMPLETED: the database is still encrypted. Ring at the deadline; restore after unlock.
-            if (LockedAlarm.rearm(c)) Notifications.simple(c, Notifications.CH_WARNING, Notifications.ID_INTERRUPTED,
+            if (LockedAlarm.rearm(c) && AlarmOnly.pending(c) == null) Notifications.simple(c, Notifications.CH_WARNING, Notifications.ID_INTERRUPTED,
                 c.getString(R.string.interrupted_title), c.getString(R.string.interrupted_locked_text))
             return
         }
         app.repo.scheduleWeeklyReport()
         val rec = RecoveryStore(c).load() ?: return
+        if (rec.source == AlarmOnly.SOURCE && !TrackingService.running) {
+            when (intent.action) {
+                Intent.ACTION_LOCKED_BOOT_COMPLETED -> Unit
+                Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> AlarmOnly.timeChanged(c)
+                else -> AlarmOnly.restore(c, ringLate = true)
+            }
+            return
+        }
         when (intent.action) {
             Intent.ACTION_LOCKED_BOOT_COMPLETED -> Unit
             "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" -> TrackingService.send(c, TrackingService.ACTION_MAINTAIN)

@@ -12,7 +12,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -22,9 +21,11 @@ import androidx.core.content.ContextCompat
 import io.github.kebasaa.lunora.LunoraApp
 import io.github.kebasaa.lunora.Notifications
 import io.github.kebasaa.lunora.R
+import io.github.kebasaa.lunora.alarm.AlarmOnly
 import io.github.kebasaa.lunora.alarm.AlarmRingActivity
 import io.github.kebasaa.lunora.alarm.AlarmRinger
 import io.github.kebasaa.lunora.alarm.AlarmScheduler
+import io.github.kebasaa.lunora.alarm.LockedAlarmService
 import io.github.kebasaa.lunora.core.alarm.AlarmData
 import io.github.kebasaa.lunora.core.alarm.AlarmEffect
 import io.github.kebasaa.lunora.core.alarm.AlarmMachine
@@ -63,6 +64,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import java.io.File
 import java.text.DateFormat
 import java.time.Instant
@@ -70,6 +72,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Date
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 
 /**
@@ -91,12 +94,14 @@ class TrackingService : Service() {
         const val EXTRA_ALARM_MS = "alarm_ms"
         const val EXTRA_METHOD = "method"
         const val EXTRA_NOTES = "notes"
+        const val EXTRA_MOOD = "mood"
         const val MIN_FREE_BYTES = 50L * 1024 * 1024
 
         const val EXTRA_FROM_UI = "from_ui"
 
         /** The running service in this process, if it is in the foreground and not shutting down. */
         @Volatile private var live: TrackingService? = null
+        val running: Boolean get() = live != null
         private var handlerInstalled = false
 
         /**
@@ -117,6 +122,11 @@ class TrackingService : Service() {
 
         fun reschedule(c: Context, alarmAtMs: Long) = deliver(
             c, Intent(c, TrackingService::class.java).setAction(ACTION_RESCHEDULE).putExtra(EXTRA_ALARM_MS, alarmAtMs).putExtra(EXTRA_FROM_UI, true),
+        )
+
+        /** Ends the night from the ringing screen, with the answer to the mood question if there was one. */
+        fun stop(c: Context, mood: String?) = deliver(
+            c, Intent(c, TrackingService::class.java).setAction(ACTION_STOP).putExtra(EXTRA_FROM_UI, true).putExtra(EXTRA_MOOD, mood),
         )
 
         private fun deliver(c: Context, i: Intent) {
@@ -147,6 +157,11 @@ class TrackingService : Service() {
     private val soundPending = ArrayList<SoundEventEntity>()
     private var lastMovementMs = 0L
     private val liveMerger = io.github.kebasaa.lunora.core.analysis.LiveMovementMerger()
+    private val saving = ConcurrentLinkedQueue<Job>()
+    /** This night has no tracking: only its alarm is handled. */
+    private var alarmOnly = false
+    /** The night is being saved. Commands that arrive meanwhile must not start the capture again. */
+    private var ending = false
     private var ringingSince = 0L
     /** "I'm up" was pressed and the mood question is open: nothing may ring, vibrate or snooze any more. */
     private var gotUp = false
@@ -185,7 +200,8 @@ class TrackingService : Service() {
 
     /** First `startForeground` of this service instance (01 §3). */
     private fun goForeground(wantMic: Boolean) {
-        val n = fgNotification ?: Notifications.tracking(this, getString(R.string.tracking_in_progress))
+        val n = fgNotification ?: Notifications.tracking(this,
+            getString(if (AlarmOnly.pending(this) != null) R.string.alarm_ringing else R.string.tracking_in_progress))
         fgNotification = n
         if (wantMic) {
             try {
@@ -210,7 +226,7 @@ class TrackingService : Service() {
     }
 
     private fun micWanted() = hasMic() && settings.movementSource != MovementSourceSetting.ACCELEROMETER &&
-        (rec?.source ?: sourceName()) != "accelerometer"
+        (rec?.source ?: store.load()?.source ?: sourceName()) !in setOf("accelerometer", AlarmOnly.SOURCE)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val fromUi = intent?.getBooleanExtra(EXTRA_FROM_UI, false) == true
@@ -231,6 +247,7 @@ class TrackingService : Service() {
         val fromUi = intent?.getBooleanExtra(EXTRA_FROM_UI, false) == true
         if (fromUi && micWanted()) upgradeToMic()
         scope.launch {
+            if (ending) return@launch
             when (action) {
                 ACTION_START -> startSession(
                     intent!!.getLongExtra(EXTRA_ALARM_MS, -1L).takeIf { it > 0 },
@@ -239,7 +256,7 @@ class TrackingService : Service() {
                 )
                 ACTION_ALARM -> { ensureRestored(); onAlarm(intent!!.getIntExtra(EXTRA_ARG, -1)) }
                 ACTION_SNOOZE -> { ensureRestored(); snooze() }
-                ACTION_STOP -> { ensureRestored(); stopFromUser() }
+                ACTION_STOP -> { ensureRestored(); stopFromUser(mood = intent?.getStringExtra(EXTRA_MOOD)) }
                 ACTION_STOP_SOUND -> { ensureRestored(); silence() }
                 ACTION_TIME_CHANGED -> { ensureRestored(); timeChanged() }
                 ACTION_RESCHEDULE -> { ensureRestored(); reschedule(intent!!.getLongExtra(EXTRA_ALARM_MS, -1)) }
@@ -255,6 +272,7 @@ class TrackingService : Service() {
     private suspend fun startSession(alarmAt: Long?, method: String, notes: LongArray) {
         if (rec != null) return
         if (store.load() != null) { ensureRestored(); return }
+        alarmOnly = false
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val src = sourceName()
@@ -305,6 +323,7 @@ class TrackingService : Service() {
         if (rec != null) { maintain(); return }
         val r = store.load() ?: return
         val now = System.currentTimeMillis()
+        if (r.source == AlarmOnly.SOURCE) { restoreAlarmOnly(r, now); return }
         when {
             r.crashMs != null -> {
                 event(r.crashMs, "processKilled", value = if (r.crashed) 1f else 0f)
@@ -321,17 +340,14 @@ class TrackingService : Service() {
         rec = r.copy(crashMs = null, crashed = false, lastAliveMs = now)
         store.save(rec!!)
         AlarmScheduler.cancel(this, AlarmScheduler.LOCKED_RING)
-        io.github.kebasaa.lunora.alarm.LockedAlarmService.handOver(this)
+        LockedAlarmService.handOver(this)
         r.endRequestedMs?.let { end ->
             // The alarm was stopped on the lock screen after a reboot: end the night there.
             alarm = r.alarm
             stopFromUser(endAt = end)
             return
         }
-        r.alarm?.let { a ->
-            if (a.state == AlarmState.FIRED) { alarm = a.copy(state = AlarmState.SNOOZED); fire(FireReason.DEADLINE) }
-            else setupAlarm(a, now, fresh = false)
-        }
+        r.alarm?.let { a -> if (!resumeRinging(a, now)) setupAlarm(a, now, fresh = false) }
         startAnalysis(r.startMs)
         if (r.source != "accelerometer" && !micActive) {
             Notifications.simple(this, Notifications.CH_WARNING, Notifications.ID_INTERRUPTED,
@@ -340,7 +356,39 @@ class TrackingService : Service() {
         publish()
     }
 
+    /** A night without tracking: only the alarm is brought back, nothing is recorded or measured. */
+    private suspend fun restoreAlarmOnly(r: Recovery, now: Long) {
+        alarmOnly = true
+        rec = r.copy(crashMs = null, crashed = false)
+        AlarmScheduler.cancel(this, AlarmScheduler.LOCKED_RING)
+        LockedAlarmService.handOver(this)
+        val a = r.alarm
+        if (a == null || a.state == AlarmState.STOPPED || r.endRequestedMs != null) { stopFromUser(); return }
+        if (!resumeRinging(a, now)) {
+            alarm = a
+            if (now >= a.deadline) fire(FireReason.DEADLINE) else AlarmScheduler.setClock(this, AlarmScheduler.DEADLINE, a.deadline)
+        }
+        loops?.cancel()
+        loops = scope.launch { periodic() }
+        publish()
+    }
+
+    /** Continues an alarm that was ringing or snoozing when the process died. False if it had not rung yet. */
+    private fun resumeRinging(a: AlarmData, now: Long): Boolean {
+        when (a.state) {
+            AlarmState.FIRED -> { alarm = a.copy(state = AlarmState.SNOOZED); fire(FireReason.DEADLINE) }
+            AlarmState.SNOOZED -> {
+                alarm = a
+                val end = a.snoozeEndTime ?: now
+                if (end <= now) fire(FireReason.SNOOZE_END) else effects(listOf(AlarmEffect.ScheduleSnoozeEnd(end)))
+            }
+            else -> return false
+        }
+        return true
+    }
+
     private fun maintain() {
+        if (alarmOnly) return
         val r = rec ?: return
         val hadMic = micActive
         startAnalysis(r.startMs)
@@ -414,11 +462,11 @@ class TrackingService : Service() {
             flush()
             val now = System.currentTimeMillis()
             if (tick % 6 == 0L) rec?.let { r -> rec = r.copy(lastAliveMs = now, alarm = alarm); store.save(rec!!) }
-            if (tick % 60 == 0L) {
+            if (!alarmOnly && tick % 6 == 0L) checkMicrophone(now)
+            if (!alarmOnly && tick % 60 == 0L) {
                 AlarmScheduler.keepAlive(this)
-                val bm = getSystemService(BatteryManager::class.java)
-                event(now, "battery", value = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).toFloat(),
-                    meta = if (bm.isCharging) "\"charging\"" else null)
+                Power.level(this)?.let { event(now, "battery", value = it.toFloat(), meta = if (Power.plugged(this)) "\"charging\"" else null) }
+                if (Power.low(this) && notRungYet()) { scope.launch { stopForBattery() }; return }
                 freeSpaceOk = StatFs(filesDir.absolutePath).availableBytes >= MIN_FREE_BYTES
                 pipeline?.health?.let { h ->
                     val since = h.unhealthySinceMs
@@ -428,7 +476,7 @@ class TrackingService : Service() {
                     }
                 }
             }
-            if (tick % 180 == 0L && lightPeak >= 0) { event(now, "light15min", value = lightPeak); lightPeak = -1f }
+            if (!alarmOnly && tick % 180 == 0L && lightPeak >= 0) { event(now, "light15min", value = lightPeak); lightPeak = -1f }
             val limit = settings.autoSnoozeMinutes * 60_000L
             val action = when {
                 // Already up, but the mood question was never answered.
@@ -444,6 +492,37 @@ class TrackingService : Service() {
             }
             publish()
         }
+    }
+
+    private fun notRungYet() = alarm?.state.let { it == null || it == AlarmState.INITIALIZED || it == AlarmState.TRACKED }
+
+    /** Without sound there are no sleep phases: after 5 min of silence from the microphone, ring at the set time. */
+    private fun checkMicrophone(now: Long) {
+        val health = pipeline?.health ?: return
+        if (!notRungYet()) return // the microphone is switched off on purpose once the alarm rings
+        health.noFrames(now)?.let { listener.onHealth(it, health.unhealthySinceMs) }
+        val since = health.unhealthySinceMs ?: return
+        if (now - since > 5 * 60_000 && rec?.source != "hybrid") dropWindow(now)
+    }
+
+    private fun dropWindow(now: Long) {
+        val a = alarm ?: return
+        if (!a.plan.hasWindow || now >= a.setTime) return
+        val exact = a.copy(state = AlarmState.INITIALIZED, deadline = a.setTime, windowStart = a.setTime, windowEnd = a.setTime)
+        rule = null
+        AlarmScheduler.cancel(this, AlarmScheduler.ARM)
+        event(now, "windowDropped", meta = "\"microphone\"")
+        apply(AlarmMachine.start(exact, now))
+    }
+
+    /** Below 20 % and not charging: save the night, and keep what is left of the battery for the alarm. */
+    private suspend fun stopForBattery() {
+        if (rec == null || !notRungYet()) return
+        val at = alarm?.setTime?.takeIf { it > System.currentTimeMillis() }
+        stopFromUser(alarmOnlyAt = at)
+        val time = at?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) }
+        Notifications.simple(this, Notifications.CH_WARNING, Notifications.ID_INTERRUPTED, getString(R.string.battery_stop_title),
+            if (time != null) getString(R.string.battery_stop_alarm, time) else getString(R.string.battery_stop_no_alarm))
     }
 
     // ---------------------------------------------------------------- live analysis
@@ -475,7 +554,7 @@ class TrackingService : Service() {
         override fun onClip(event: SoundEvent, rule: String, audio: FloatArray, onsetOffsetMs: Long) {
             val sid = rec?.sessionId ?: return
             if (event.cls.name !in settings.clipClasses && !(event.cls == SoundClass.SLEEP_TALKING && "TALKING" in settings.clipClasses)) return
-            scope.launch(Dispatchers.IO) { saveClip(sid, event, rule, audio, onsetOffsetMs) }
+            saving += scope.launch(Dispatchers.IO) { saveClip(sid, event, rule, audio, onsetOffsetMs) }
         }
     }
 
@@ -655,25 +734,36 @@ class TrackingService : Service() {
 
     // ---------------------------------------------------------------- stop
 
-    private suspend fun stopFromUser(endAt: Long? = null) {
+    /** Ends the night. [alarmOnlyAt]: tracking ends, but the alarm stays set for this time. */
+    private suspend fun stopFromUser(endAt: Long? = null, mood: String? = null, alarmOnlyAt: Long? = null) {
         val r = rec ?: return
+        if (alarmOnly) { stopAlarmOnly(); return }
+        ending = true
         val now = endAt ?: System.currentTimeMillis()
-        alarm?.let { apply(AlarmMachine.stop(it)); event(now, "alarmStopped") }
-        val failed = alarm?.let { AlarmMachine.failed(it, now) } ?: false
+        if (alarmOnlyAt == null) alarm?.let { apply(AlarmMachine.stop(it)); event(now, "alarmStopped") }
+        val ended = alarm
+        val failed = alarmOnlyAt == null && ended?.let { AlarmMachine.failed(it, now) } ?: false
+        // Stopping the capture clears these, and their results are needed below.
+        val capture = audio
+        val analysis = pipeline
+        val motion = accelDetector
         stopCapture(now)
         event(now, "sessionStop")
+        yield() // the last sound events were just handed to this thread; let them in before writing
         flush()
+        while (true) (saving.poll() ?: break).join()
         SleepAid.stop(this)
         AlarmScheduler.cancelSessionAlarms(this)
+        if (alarmOnlyAt != null) AlarmOnly.arm(this, alarmOnlyAt)
         val keep = settings.keepShortSessions || now - r.startMs >= 15 * 60_000
-        val calibration = if (r.source != "microphone") accelDetector?.quietestMinuteMax else null
+        val calibration = if (r.source != "microphone") motion?.quietestMinuteMax else null
         withContext(Dispatchers.IO) {
             app.db.sessions().get(r.sessionId)?.let { s ->
                 app.db.sessions().upsert(
                     s.copy(
-                        endMs = now, state = "stopped", firedAtMs = alarm?.firstFireTime, firedReason = alarm?.fireReason?.name,
-                        alarmFailed = failed, dropoutRatio = audio?.let { if (it.frames > 0) it.dropouts.toFloat() / it.frames else 0f } ?: 0f,
-                        soundStats = pipeline?.router?.let { ro ->
+                        endMs = now, state = "stopped", firedAtMs = ended?.firstFireTime, firedReason = ended?.fireReason?.name,
+                        mood = mood ?: s.mood, alarmFailed = failed, dropoutRatio = capture?.let { if (it.frames > 0) it.dropouts.toFloat() / it.frames else 0f } ?: 0f,
+                        soundStats = analysis?.router?.let { ro ->
                             ro.counts.entries.joinToString(",", "{", "}") { (k, v) -> "\"${k.name}\":{\"count\":$v,\"durationSeconds\":${ro.durations[k]?.toInt() ?: 0}}" }
                         },
                     ),
@@ -683,13 +773,30 @@ class TrackingService : Service() {
                 ?.let { settings.accelCalibration = it.toFloat() }
             app.repo.finishSession(r.sessionId, keep)
         }
-        store.clear()
+        if (alarmOnlyAt == null) store.clear()
         rec = null
         alarm = null
+        gotUp = false
         app.tracking.set(null)
+        ending = false
         if (keep) app.tracking.ended.value = r.sessionId
         if (failed) Notifications.simple(this, Notifications.CH_WARNING, Notifications.ID_ALARM_FAILED,
             getString(R.string.alarm_failed_title), getString(R.string.alarm_failed_text))
+        shutdown()
+        // Shows the alarm that stays set, and rings it if it came due while the night was being saved.
+        if (alarmOnlyAt != null) AlarmOnly.restore(this, ringLate = true)
+    }
+
+    private fun stopAlarmOnly() {
+        alarm?.let { apply(AlarmMachine.stop(it)) }
+        loops?.cancel()
+        SleepAid.stop(this)
+        AlarmScheduler.cancelSessionAlarms(this)
+        store.clear()
+        rec = null
+        alarm = null
+        gotUp = false
+        app.tracking.set(null)
         shutdown()
     }
 
@@ -717,6 +824,7 @@ class TrackingService : Service() {
     // ---------------------------------------------------------------- persistence
 
     private fun event(t: Long, type: String, value: Float? = null, meta: String? = null) {
+        if (alarmOnly) return
         val id = rec?.sessionId ?: return
         pending += EventEntity(0, id, t, type, value, meta)
     }
