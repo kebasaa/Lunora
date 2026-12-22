@@ -15,17 +15,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,10 +56,12 @@ import io.github.kebasaa.lunora.core.alarm.BedtimeReminders
 import io.github.kebasaa.lunora.sleepaid.SleepAid
 import io.github.kebasaa.lunora.tracking.NightMode
 import io.github.kebasaa.lunora.tracking.Power
+import io.github.kebasaa.lunora.ui.theme.Dawn
+import io.github.kebasaa.lunora.ui.theme.Mint
 import io.github.kebasaa.lunora.widget.WidgetState
-import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.delay
 
 /** The first screen: set the alarm and start the night. Shows the alarm while one without tracking is set. */
 @Composable
@@ -95,29 +98,29 @@ fun AlarmScreen(modifier: Modifier, open: (String) -> Unit) {
         }
     }
 
-    Column(modifier.verticalScroll(rememberScrollState()).padding(top = 28.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(top = 28.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val set = live?.takeIf { it.alarmOnly }?.alarm
         if (set != null) {
             AlarmSet(set, now)
         } else {
-            if (type == AlarmType.NONE) Box(Modifier.height(162.dp), contentAlignment = Alignment.Center) {
-                Text("No alarm", fontSize = 40.sp, fontWeight = FontWeight.Light)
+            if (type == AlarmType.NONE) Box(Modifier.height(198.dp), contentAlignment = Alignment.Center) {
+                Text("No alarm", fontSize = 44.sp, fontWeight = FontWeight.Light)
             } else TimeWheel(minutes) { minutes = it; save() }
 
             val left = (nextAlarmMs(minutes) - now) / 60_000
-            Column(Modifier.padding(horizontal = 24.dp, vertical = 14.dp).height(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 14.dp).heightIn(min = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     when {
                         !tracking && type == AlarmType.NONE -> "Recording a night needs sleep tracking"
                         type == AlarmType.NONE -> "Your night is recorded, nothing wakes you"
                         !tracking || type == AlarmType.REGULAR -> "Rings at ${fmtMinutes(c, minutes)}"
                         else -> "Wakes you in light sleep, ${fmtMinutes(c, (minutes - window + 1440) % 1440)} – ${fmtMinutes(c, minutes)}"
-                    }, textAlign = TextAlign.Center,
+                    }, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
                 )
                 if (type != AlarmType.NONE) Text("in ${left / 60} h ${left % 60} min" + if (goal != null && goal.wakeMinutes == minutes) " · matches your goal" else "",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            MainButton("Start") { save(); start() }
+            MainButton(if (tracking || type == AlarmType.NONE) "Start the night" else "Set alarm", Modifier.padding(horizontal = 36.dp)) { save(); start() }
 
             Spacer(Modifier.height(22.dp))
             Segments(listOf(AlarmType.SMART to "Wake window", AlarmType.REGULAR to "Exact time", AlarmType.NONE to "No alarm"), type,
@@ -135,13 +138,13 @@ fun AlarmScreen(modifier: Modifier, open: (String) -> Unit) {
         Spacer(Modifier.height(10.dp))
         key(resumed) { Warnings(c) }
         Section {
-            SettingRow(Icons.Filled.MusicNote, "Alarm sound", alarmSoundName(s)) { open("sound") }
-            SettingRow(Icons.Filled.Spa, "Sleep sound", sleepSoundName(c, s.sleepAidSound)) { open("sleepaid") }
+            SettingRow(Icons.Filled.MusicNote, "Alarm sound", alarmSoundName(s), Dawn) { open("sound") }
+            SettingRow(Icons.Filled.Spa, "Sleep sound", sleepSoundName(c, s.sleepAidSound), Mint) { open("sleepaid") }
             if (set == null) Toggle("Track sleep phases", tracking, when {
                 tracking -> "Listens for movement and night sounds"
                 s.trackingEnabled -> "The microphone isn't allowed, so nights are alarm only"
                 else -> "Off: nights only have the alarm"
-            }) { on -> if (on) enableTracking() else { s.trackingEnabled = false; tracking = false } }
+            }, Icons.Filled.GraphicEq) { on -> if (on) enableTracking() else { s.trackingEnabled = false; tracking = false } }
         }
     }
 }
@@ -157,19 +160,19 @@ private fun AlarmSet(a: AlarmData, now: Long) {
     val live by LunoraApp.instance.tracking.live.collectAsState()
     val awake = live?.ringing == true || live?.snoozed == true
     Text("Alarm set", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(fmtClock(c, a.setTime), fontSize = 72.sp, fontWeight = FontWeight.Light)
+    BigClock(fmtClock(c, a.setTime))
     if (awake) {
         Text(if (live?.snoozed == true) "Snoozing" else "Ringing")
         Spacer(Modifier.height(16.dp))
-        MainButton("Show alarm") { c.startActivity(Intent(c, AlarmRingActivity::class.java)) }
+        MainButton("Show alarm", Modifier.padding(horizontal = 36.dp)) { c.startActivity(Intent(c, AlarmRingActivity::class.java)) }
         return
     }
     val left = ((a.setTime - now) / 60_000).coerceAtLeast(0)
     Text("in ${left / 60} h ${left % 60} min")
     Text("You can close Lunora. Nothing is recorded tonight.", Modifier.padding(top = 6.dp, bottom = 18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedButton(onClick = { change = true }) { Text("Change") }
-        OutlinedButton(onClick = { AlarmOnly.cancel(c) }) { Text("Cancel alarm") }
+        GlassButton("Change") { change = true }
+        GlassButton("Cancel alarm") { AlarmOnly.cancel(c) }
     }
     if (change) TimeDialog(s.alarmMinutes, { change = false }) {
         change = false

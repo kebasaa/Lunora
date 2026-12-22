@@ -18,6 +18,7 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 - [ ] Deny the microphone: the alarm screen says nights are alarm only. Start doesn't ask again and sets a plain alarm. Turning on **Track sleep phases** asks again, and the switch stays off if it's refused.
 - [ ] The app opens on the alarm screen, also after it was closed on another tab.
 - [ ] Text is easy to read over the sky on every tab, in the system's light and dark theme.
+- [ ] The time wheel, the figures on Profile and the floating tab bar fit without cut-off text, also with the largest system font.
 - [ ] API 34+: revoke "full-screen notifications" in system settings. The start screen warns, and **Fix** opens the right page.
 - [ ] API 31–32: revoke "Alarms & reminders". Starting a night with an alarm shows the explanation and does not start.
 

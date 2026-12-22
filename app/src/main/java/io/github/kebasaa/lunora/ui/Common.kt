@@ -8,9 +8,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,12 +17,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import io.github.kebasaa.lunora.LunoraApp
+import io.github.kebasaa.lunora.ui.theme.glass
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -68,18 +65,16 @@ fun OnLifecycle(event: Lifecycle.Event, block: () -> Unit) {
 
 @Composable
 fun Section(title: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(20.dp),
-        // Lets a little of the sky through.
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f), contentColor = MaterialTheme.colorScheme.onSurface),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            title?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-            content()
-        }
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).glass().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+        content()
     }
 }
+
+/** Name of a group of cards. */
+@Composable
+fun GroupLabel(text: String) = Text(text, Modifier.padding(start = 26.dp, end = 26.dp, top = 14.dp, bottom = 2.dp),
+    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 fun KeyValue(k: String, v: String) {

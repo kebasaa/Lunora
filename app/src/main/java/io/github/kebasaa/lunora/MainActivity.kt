@@ -3,23 +3,20 @@ package io.github.kebasaa.lunora
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.SystemBarStyle
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,8 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import io.github.kebasaa.lunora.alarm.AlarmOnly
 import io.github.kebasaa.lunora.alarm.AlarmRingActivity
-import io.github.kebasaa.lunora.ui.JournalScreen
 import io.github.kebasaa.lunora.ui.AlarmScreen
+import io.github.kebasaa.lunora.ui.FloatingTabs
+import io.github.kebasaa.lunora.ui.JournalScreen
 import io.github.kebasaa.lunora.ui.NightScreen
 import io.github.kebasaa.lunora.ui.NightsScreen
 import io.github.kebasaa.lunora.ui.OnboardingScreen
@@ -44,6 +42,7 @@ import io.github.kebasaa.lunora.ui.ReportScreen
 import io.github.kebasaa.lunora.ui.SleepAidScreen
 import io.github.kebasaa.lunora.ui.SoundPickerScreen
 import io.github.kebasaa.lunora.ui.StatsScreen
+import io.github.kebasaa.lunora.ui.fadeBottom
 import io.github.kebasaa.lunora.ui.settings.ProfileScreen
 import io.github.kebasaa.lunora.ui.settings.SettingsPage
 import io.github.kebasaa.lunora.ui.theme.LunoraTheme
@@ -174,24 +173,22 @@ private fun Main(nav: Nav) {
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
             bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)) {
-                    listOf(
-                        Triple("alarm", "Alarm", Icons.Filled.Alarm), Triple("journal", "Journal", Icons.AutoMirrored.Filled.MenuBook),
-                        Triple("stats", "Trends", Icons.Filled.BarChart), Triple("profile", "Profile", Icons.Filled.Person),
-                    ).forEach { (k, label, icon) ->
-                        NavigationBarItem(selected = nav.tab == k, onClick = { nav.tab = k }, icon = { Icon(icon, null) }, label = { Text(label) })
-                    }
-                }
+                FloatingTabs(listOf(
+                    Triple("alarm", "Alarm", Icons.Filled.Alarm), Triple("journal", "Journal", Icons.Filled.Bedtime),
+                    Triple("stats", "Trends", Icons.Filled.BarChart), Triple("profile", "Profile", Icons.Filled.Person),
+                ), nav.tab) { nav.tab = it }
             },
         ) { pad ->
-            val m = Modifier.fillMaxSize().padding(pad)
+            val m = Modifier.fillMaxSize()
             val open: (String) -> Unit = { nav.push(it) }
-            kept.SaveableStateProvider(nav.tab) {
-                when (nav.tab) {
-                    "journal" -> JournalScreen(m, nav.night, onNight = { nav.night = it }, open = open)
-                    "stats" -> StatsScreen(m, open)
-                    "profile" -> ProfileScreen(m, open)
-                    else -> AlarmScreen(m, open)
+            Crossfade(nav.tab, Modifier.fillMaxSize().padding(pad).fadeBottom(), label = "tab") { tab ->
+                kept.SaveableStateProvider(tab) {
+                    when (tab) {
+                        "journal" -> JournalScreen(m, nav.night, onNight = { nav.night = it }, open = open)
+                        "stats" -> StatsScreen(m, open)
+                        "profile" -> ProfileScreen(m, open)
+                        else -> AlarmScreen(m, open)
+                    }
                 }
             }
         }

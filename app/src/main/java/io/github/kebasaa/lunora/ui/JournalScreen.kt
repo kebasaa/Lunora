@@ -4,53 +4,49 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.audiofx.LoudnessEnhancer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
-import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Hotel
-import androidx.compose.material.icons.filled.HourglassEmpty
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Sick
-import androidx.compose.material.icons.filled.Summarize
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.runtime.key
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Hotel
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sick
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Summarize
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -65,19 +61,27 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -95,24 +99,25 @@ import io.github.kebasaa.lunora.data.toRecord
 import io.github.kebasaa.lunora.tracking.ClipWriter
 import io.github.kebasaa.lunora.tracking.NightMode
 import io.github.kebasaa.lunora.ui.theme.Dawn
+import io.github.kebasaa.lunora.ui.theme.DawnColors
 import io.github.kebasaa.lunora.ui.theme.Moon
 import io.github.kebasaa.lunora.ui.theme.StageAwake
 import io.github.kebasaa.lunora.ui.theme.StageDeep
 import io.github.kebasaa.lunora.ui.theme.StageLight
 import io.github.kebasaa.lunora.ui.theme.StageRem
 import io.github.kebasaa.lunora.ui.theme.Track
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.time.format.TextStyle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private fun nightDate(s: SessionEntity) = s.toRecord().nightDate
 
@@ -154,7 +159,7 @@ fun JournalScreen(modifier: Modifier, night: String?, onNight: (String?) -> Unit
                 val on = n.id == shown.id
                 val d = nightDate(n)
                 Column(
-                    Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) Color(0x24FFFFFF) else Color.Transparent)
                         .clickable { onNight(n.id) }.padding(horizontal = 5.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -190,13 +195,17 @@ fun NightsScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
 
 @Composable
 fun QualityRing(q: Float?, sizeDp: Int, inside: @Composable () -> Unit) {
+    // Fills up when it appears.
+    val fill = remember { Animatable(0f) }
+    LaunchedEffect(q) { fill.animateTo(q ?: 0f, tween(900, easing = FastOutSlowInEasing)) }
+    val swept = fill.value
     Box(contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(sizeDp.dp).semantics { contentDescription = "Sleep quality ${pct(q)}" }) {
             val w = size.minDimension * 0.09f
             val o = Offset(w / 2, w / 2)
             val arc = Size(size.width - w, size.height - w)
             drawArc(Track, 0f, 360f, false, o, arc, style = Stroke(w))
-            if (q != null) drawArc(Dawn, -90f, 360f * q, false, o, arc, style = Stroke(w, cap = StrokeCap.Round))
+            if (q != null) drawArc(Brush.linearGradient(DawnColors), -90f, 360f * swept, false, o, arc, style = Stroke(w, cap = StrokeCap.Round))
         }
         inside()
     }
@@ -234,9 +243,9 @@ private fun NightDetails(s: SessionEntity, onDeleted: () -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 24.dp)) {
         Section {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                QualityRing(s.sleepQuality, 104) {
+                QualityRing(s.sleepQuality, 128) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(pct(s.sleepQuality), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                        Text(s.sleepQuality?.let { "${Math.round(it * 100)}" } ?: "–", fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
                         Text("Quality", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -260,20 +269,18 @@ private fun NightDetails(s: SessionEntity, onDeleted: () -> Unit) {
         }
         val staged = segments.any { it.stage in setOf(Stage.REM, Stage.DEEP, Stage.LIGHT) }
         if (segments.isNotEmpty() || movements.isNotEmpty()) Section(if (staged) "Sleep stages (estimate)" else "Night") { NightGraph(s, segments, movements, clips) }
-        Section {
-            StatGrid(listOfNotNull(
-                Stat(Icons.Filled.Bedtime, "Went to bed", fmtClock(c, s.startMs, s.timeZone)),
-                Stat(Icons.Filled.Alarm, "Woke up", s.endMs?.let { fmtClock(c, it, s.timeZone) } ?: "–"),
-                Stat(Icons.Filled.HourglassEmpty, "Asleep after", fmtDuration(s.latency)),
-                Stat(Icons.Filled.Hotel, "Efficiency", pct(s.efficiency)),
-                Stat(Icons.Filled.BarChart, "Regularity", if (s.consistencyState == "ok") pct(s.consistency) else "Needs 2 nights"),
-                Stat(Icons.Filled.Visibility, "Awakenings", s.awakenings?.toString() ?: "–"),
-                if (s.snoreDetection) Stat(Icons.Filled.GraphicEq, "Snoring", fmtDuration(s.snoreTime)) else null,
-                if (s.snoreDetection) Stat(Icons.Filled.Sick, "Coughs per hour", s.coughCount?.let { "%.1f".format(Metrics.coughsPerHour(it, s.timeInBed)) } ?: "–") else null,
-                s.steps?.let { Stat(Icons.AutoMirrored.Filled.DirectionsWalk, "Steps before bed", it.toString()) },
-                s.firedReason?.let { Stat(Icons.Filled.NotificationsActive, "Woken by", if (it == "DEADLINE" || it == "SNOOZE_END") "Set time" else "Light sleep") },
-            ))
-        }
+        StatGrid(listOfNotNull(
+            Stat(Icons.Filled.Bedtime, "Went to bed", fmtClock(c, s.startMs, s.timeZone)),
+            Stat(Icons.Filled.Alarm, "Woke up", s.endMs?.let { fmtClock(c, it, s.timeZone) } ?: "–"),
+            Stat(Icons.Filled.HourglassEmpty, "Asleep after", fmtDuration(s.latency)),
+            Stat(Icons.Filled.Hotel, "Efficiency", pct(s.efficiency)),
+            Stat(Icons.Filled.BarChart, "Regularity", if (s.consistencyState == "ok") pct(s.consistency) else "Needs 2 nights"),
+            Stat(Icons.Filled.Visibility, "Awakenings", s.awakenings?.toString() ?: "–"),
+            if (s.snoreDetection) Stat(Icons.Filled.GraphicEq, "Snoring", fmtDuration(s.snoreTime)) else null,
+            if (s.snoreDetection) Stat(Icons.Filled.Sick, "Coughs per hour", s.coughCount?.let { "%.1f".format(Metrics.coughsPerHour(it, s.timeInBed)) } ?: "–") else null,
+            s.steps?.let { Stat(Icons.AutoMirrored.Filled.DirectionsWalk, "Steps before bed", it.toString()) },
+            s.firedReason?.let { Stat(Icons.Filled.NotificationsActive, "Woken by", if (it == "DEADLINE" || it == "SNOOZE_END") "Set time" else "Light sleep") },
+        ))
         Section("How you woke up") { MoodEditor(s) }
         Section("Notes") {
             if (chosen.isNotEmpty()) Text(notes.filter { it.id in chosen }.joinToString { noteName(it.name, it.builtinKey) })
@@ -440,8 +447,8 @@ private fun NightGraph(s: SessionEntity, segments: List<Segment>, movements: Lis
                 if (i == 0) p.moveTo(px, y(v)) else p.lineTo(px, y(v))
             }
             val area = Path().apply { addPath(p); lineTo(left + w, bottom); lineTo(left, bottom); close() }
-            drawPath(area, StageRem.copy(alpha = 0.10f))
-            drawPath(p, StageRem, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(area, Brush.verticalGradient(listOf(StageAwake.copy(alpha = 0.45f), StageRem.copy(alpha = 0.28f), StageDeep.copy(alpha = 0.04f)), top, bottom))
+            drawPath(p, Brush.verticalGradient(listOf(StageAwake, StageRem, StageLight), top, bottom), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             for (clip in clips) {
                 val f = (clip.startMs - s.startMs) / dur
                 if (f !in 0f..1f) continue

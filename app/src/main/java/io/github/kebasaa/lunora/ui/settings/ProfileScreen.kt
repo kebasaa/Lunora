@@ -33,6 +33,7 @@ import io.github.kebasaa.lunora.core.alarm.SnoozeMode
 import io.github.kebasaa.lunora.data.ClipRetention
 import io.github.kebasaa.lunora.data.FadeIn
 import io.github.kebasaa.lunora.tracking.NightMode
+import io.github.kebasaa.lunora.ui.GroupLabel
 import io.github.kebasaa.lunora.ui.Section
 import io.github.kebasaa.lunora.ui.SettingRow
 import io.github.kebasaa.lunora.ui.Stat
@@ -43,6 +44,9 @@ import io.github.kebasaa.lunora.ui.fmtDuration
 import io.github.kebasaa.lunora.ui.fmtMinutes
 import io.github.kebasaa.lunora.ui.pct
 import io.github.kebasaa.lunora.ui.sleepSoundName
+import io.github.kebasaa.lunora.ui.theme.Dawn
+import io.github.kebasaa.lunora.ui.theme.Mint
+import io.github.kebasaa.lunora.ui.theme.Moon
 
 private fun onOff(on: Boolean) = if (on) "On" else "Off"
 
@@ -55,43 +59,45 @@ fun ProfileScreen(modifier: Modifier, open: (String) -> Unit) {
     val nights by remember { app.db.sessions().observeStopped() }.collectAsState(emptyList())
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         TabTitle("Profile")
-        if (nights.isNotEmpty()) Section {
-            StatGrid(listOf(
-                Stat(Icons.Filled.Bedtime, "Nights", nights.size.toString()),
-                Stat(Icons.Filled.Star, "Average quality", pct(nights.mapNotNull { it.sleepQuality }.takeIf { it.isNotEmpty() }?.average())),
-                Stat(Icons.Filled.Hotel, "Average in bed", fmtDuration(nights.map { it.timeInBed }.average().toInt())),
-            ))
-        }
-        Section("Waking up") {
-            SettingRow(Icons.Filled.MusicNote, "Alarm sound", alarmSoundName(s)) { open("sound") }
+        if (nights.isNotEmpty()) StatGrid(listOf(
+            Stat(Icons.Filled.Bedtime, "Nights", nights.size.toString()),
+            Stat(Icons.Filled.Star, "Quality", pct(nights.mapNotNull { it.sleepQuality }.takeIf { it.isNotEmpty() }?.average()), Dawn),
+            Stat(Icons.Filled.Hotel, "In bed", fmtDuration(nights.map { it.timeInBed }.average().toInt())),
+        ), columns = 3)
+        GroupLabel("Waking up")
+        Section {
+            SettingRow(Icons.Filled.MusicNote, "Alarm sound", alarmSoundName(s), Dawn) { open("sound") }
             SettingRow(Icons.Filled.Alarm, "Volume, fade-in, vibration", when (s.fadeIn) {
                 FadeIn.OFF -> "No fade-in"
                 FadeIn.SHORT -> "30 s fade-in"
                 FadeIn.STANDARD -> "1 min fade-in"
                 FadeIn.SLOW -> "3 min fade-in"
-            }) { open("settings:alarm") }
+            }, Dawn) { open("settings:alarm") }
             SettingRow(Icons.Filled.Snooze, "Snooze", when (s.snoozeMode) {
                 SnoozeMode.INTELLIGENT -> "Smart"
                 SnoozeMode.REGULAR -> "${s.regularSnoozeSeconds / 60} min"
                 SnoozeMode.OFF -> "Off"
-            }) { open("settings:snooze") }
+            }, Dawn) { open("settings:snooze") }
         }
-        Section("Sleeping") {
+        GroupLabel("Sleeping")
+        Section {
             val g = s.goals.firstOrNull { it.enabled }
             SettingRow(Icons.Filled.Flag, "Sleep goal", g?.let { "${fmtMinutes(c, it.bedtimeMinutes)} – ${fmtMinutes(c, it.wakeMinutes)}" } ?: "Off") { open("settings:goal") }
             SettingRow(Icons.Filled.AutoGraph, "Sleep tracking", onOff(NightMode.canTrack(c, s))) { open("settings:tracking") }
             SettingRow(Icons.Filled.Mic, "Night sounds", if (!s.soundDetection) "Off" else if (s.clipRetention == ClipRetention.NEVER) "No clips" else "On") { open("settings:sounds") }
             SettingRow(Icons.Filled.Spa, "Sleep sounds and programmes", sleepSoundName(c, s.sleepAidSound)) { open("sleepaid") }
         }
-        Section("Journal") {
-            SettingRow(Icons.Filled.EditNote, "Notes, mood, weekly report") { open("settings:journal") }
-            SettingRow(Icons.Filled.CloudQueue, "Weather", onOff(s.weather)) { open("settings:weather") }
-            SettingRow(Icons.Filled.FavoriteBorder, "Health Connect", onOff(s.healthConnect)) { open("settings:health") }
+        GroupLabel("Journal")
+        Section {
+            SettingRow(Icons.Filled.EditNote, "Notes, mood, weekly report", tint = Mint) { open("settings:journal") }
+            SettingRow(Icons.Filled.CloudQueue, "Weather", onOff(s.weather), tint = Mint) { open("settings:weather") }
+            SettingRow(Icons.Filled.FavoriteBorder, "Health Connect", onOff(s.healthConnect), tint = Mint) { open("settings:health") }
         }
-        Section("Lunora") {
-            SettingRow(Icons.Filled.Save, "Your data", "Export, import, erase") { open("settings:data") }
-            SettingRow(Icons.Filled.Lock, "Privacy") { open("privacy") }
-            SettingRow(Icons.Filled.Info, "About and clock format") { open("settings:about") }
+        GroupLabel("Lunora")
+        Section {
+            SettingRow(Icons.Filled.Save, "Your data", "Export, import, erase", tint = Moon) { open("settings:data") }
+            SettingRow(Icons.Filled.Lock, "Privacy", tint = Moon) { open("privacy") }
+            SettingRow(Icons.Filled.Info, "About and clock format", tint = Moon) { open("settings:about") }
         }
     }
 }

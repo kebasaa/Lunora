@@ -1,6 +1,7 @@
 package io.github.kebasaa.lunora.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material3.Icon
@@ -23,11 +23,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -37,7 +40,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.kebasaa.lunora.LunoraApp
 import io.github.kebasaa.lunora.core.metrics.Metrics
 import io.github.kebasaa.lunora.core.metrics.NightRecord
@@ -45,9 +50,10 @@ import io.github.kebasaa.lunora.core.metrics.Stats
 import io.github.kebasaa.lunora.data.toRecord
 import io.github.kebasaa.lunora.tracking.NightMode
 import io.github.kebasaa.lunora.ui.theme.Dawn
+import io.github.kebasaa.lunora.ui.theme.Mint
+import io.github.kebasaa.lunora.ui.theme.Rose
+import io.github.kebasaa.lunora.ui.theme.StageLight
 import io.github.kebasaa.lunora.ui.theme.StageRem
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -59,11 +65,22 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** What a measure needs from its chart: amounts are bars from zero, readings (times of day, rates, levels) are points. */
 enum class Kind { SHARE, DURATION, COUNT, CLOCK, READING }
 
-class Chart(val title: String, val kind: Kind, val value: (NightRecord) -> Double?, val format: (Double) -> String)
+class Chart(val title: String, val kind: Kind, val value: (NightRecord) -> Double?, val format: (Double) -> String) {
+    /** Warm for how good a night was, blue for times, green for what was heard and measured. */
+    val colors: Pair<Color, Color> get() = when (kind) {
+        Kind.SHARE -> Dawn to Rose
+        Kind.DURATION, Kind.CLOCK -> if (title == "Snoring") Mint to MintDeep else StageRem to StageLight
+        else -> Mint to MintDeep
+    }
+}
+
+private val MintDeep = Color(0xFF3FA99A)
 
 private val clock: (Double) -> String = { fmtMinutes(LunoraApp.instance, ((it / 60).toInt() % 1440 + 1440) % 1440) }
 private val share: (Double) -> String = { "${Math.round(it * 100)} %" }
@@ -178,12 +195,13 @@ private fun TrendChart(ch: Chart, raw: List<Pair<LocalDate, Double?>>, vals: Lis
     val average = known.average()
     var picked by remember(raw.size) { mutableStateOf<Int?>(null) }
     val day = picked?.let { raw.getOrNull(it) }
-    Text(
-        if (day != null) day.first.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) + " · " + (day.second?.let(ch.format) ?: "no value")
-        else "Average ${ch.format(average)} · ${known.size} ${if (known.size == 1) "night" else "nights"}",
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(if (day != null) day.second?.let(ch.format) ?: "–" else ch.format(average), Modifier.weight(1f), fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (day != null) day.first.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) else "average of ${known.size} ${if (known.size == 1) "night" else "nights"}",
+            Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     val zero = ch.kind != Kind.CLOCK && ch.kind != Kind.READING
+    val (light, deep) = ch.colors
     val marks = when (ch.kind) {
         Kind.SHARE -> ticks(0.0, 1.0, ch.kind)
         Kind.DURATION -> ticks(0.0, known.max().coerceAtLeast(600.0), ch.kind)
@@ -226,11 +244,11 @@ private fun TrendChart(ch: Chart, raw: List<Pair<LocalDate, Double?>>, vals: Lis
         }
         if (zero && !smoothed) {
             val w = (slot * 0.6f).coerceAtMost(24.dp.toPx())
-            val r = CornerRadius(4.dp.toPx().coerceAtMost(w / 2))
+            val r = CornerRadius(7.dp.toPx().coerceAtMost(w / 2))
             vals.forEachIndexed { i, v ->
                 if (v == null || v <= 0) return@forEachIndexed
                 val bar = Path().apply { addRoundRect(RoundRect(Rect(x(i) - w / 2, y(v), x(i) + w / 2, bottom), topLeft = r, topRight = r)) }
-                drawPath(bar, Dawn.copy(alpha = if (picked == null || picked == i) 1f else 0.45f))
+                drawPath(bar, Brush.verticalGradient(listOf(light, deep.copy(alpha = 0.35f)), y(v), bottom), alpha = if (picked == null || picked == i) 1f else 0.4f)
             }
         }
         drawLine(soft, Offset(left, y(average)), Offset(size.width, y(average)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
@@ -241,11 +259,11 @@ private fun TrendChart(ch: Chart, raw: List<Pair<LocalDate, Double?>>, vals: Lis
                 if (v == null) return@forEachIndexed
                 if (open) p.lineTo(x(i), y(v)) else { p.moveTo(x(i), y(v)); open = true }
             }
-            drawPath(p, StageRem, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(p, light, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             if (!smoothed) vals.forEachIndexed { i, v ->
                 if (v == null) return@forEachIndexed
                 drawCircle(surface, 6.dp.toPx(), Offset(x(i), y(v)))
-                drawCircle(StageRem, (if (picked == i) 5 else 4).dp.toPx(), Offset(x(i), y(v)))
+                drawCircle(light, (if (picked == i) 5 else 4).dp.toPx(), Offset(x(i), y(v)))
             }
         }
         picked?.let { if (smoothed) drawLine(soft, Offset(x(it), top), Offset(x(it), bottom), 1.dp.toPx()) }

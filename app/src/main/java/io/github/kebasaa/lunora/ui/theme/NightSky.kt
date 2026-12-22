@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,24 +20,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Sky strength behind pages with a lot of text. */
 const val SKY_DIM = 0.45f
 
-/** A starry sky with the Milky Way behind [content]. [strength] below 1 dims it so that text stays readable. */
+/**
+ * A starry sky with the Milky Way and a first glow of dawn at the horizon, behind [content]. [strength] below 1 dims it
+ * so that text stays readable; [dawn] is how far the light has risen, 0 to 1.
+ */
 @Composable
-fun SkyBackground(modifier: Modifier = Modifier, strength: Float = 1f, content: @Composable BoxScope.() -> Unit) {
+fun SkyBackground(modifier: Modifier = Modifier, strength: Float = 1f, dawn: Float = 0.4f, content: @Composable BoxScope.() -> Unit) {
+    val dimmed by animateFloatAsState(strength, tween(400), label = "strength")
+    val risen by animateFloatAsState(dawn, tween(1_500), label = "dawn")
     BoxWithConstraints(modifier.fillMaxSize().background(Night)) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
@@ -45,7 +55,20 @@ fun SkyBackground(modifier: Modifier = Modifier, strength: Float = 1f, content: 
         LaunchedEffect(w, h) { if (sky == null) sky = withContext(Dispatchers.Default) { NightSky.get(w, h) } }
         // The first time it fades in; after that it is there at once.
         val shown by animateFloatAsState(if (sky != null) 1f else if (ready) 1f else 0f, tween(600), label = "sky")
-        sky?.let { Image(it, null, Modifier.fillMaxSize().alpha(shown * strength), contentScale = ContentScale.Crop) }
+        sky?.let { Image(it, null, Modifier.fillMaxSize().alpha(shown * dimmed), contentScale = ContentScale.Crop) }
+        Box(Modifier.fillMaxSize().drawBehind {
+            if (size.minDimension <= 0f) return@drawBehind // a gradient needs a radius
+            // The light spreads from below the edge, wider than the screen, so it reads as a horizon.
+            val light = 0.35f + 0.65f * risen
+            val center = Offset(size.width / 2, size.height * 1.12f)
+            drawRect(Brush.radialGradient(
+                0f to Color(0xFFFFA060).copy(alpha = 0.85f * light),
+                0.40f to Color(0xFFE8788A).copy(alpha = 0.50f * light),
+                0.70f to Color(0xFF6048AA).copy(alpha = 0.22f * light),
+                1f to Color.Transparent,
+                center = center, radius = size.height * (0.42f + 0.50f * risen),
+            ), alpha = dimmed)
+        })
         content()
     }
 }

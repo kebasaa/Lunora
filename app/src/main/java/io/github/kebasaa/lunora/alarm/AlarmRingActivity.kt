@@ -3,6 +3,7 @@ package io.github.kebasaa.lunora.alarm
 import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
+import android.text.format.DateUtils
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -11,14 +12,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
@@ -29,12 +28,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.kebasaa.lunora.LunoraApp
 import io.github.kebasaa.lunora.MainActivity
 import io.github.kebasaa.lunora.tracking.TrackingService
+import io.github.kebasaa.lunora.ui.BigClock
+import io.github.kebasaa.lunora.ui.GlassButton
+import io.github.kebasaa.lunora.ui.MainButton
 import io.github.kebasaa.lunora.ui.fmtClock
 import io.github.kebasaa.lunora.ui.theme.LunoraTheme
 import io.github.kebasaa.lunora.ui.theme.SKY_DIM
@@ -67,31 +68,41 @@ class AlarmRingActivity : ComponentActivity() {
                     lp.screenBrightness = if (snoozed) 0.3f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                     window.attributes = lp
                 }
-                SkyBackground(strength = if (snoozed) SKY_DIM else 1f) {
-                    Column(Modifier.align(Alignment.Center).systemBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                        Text(fmtClock(this@AlarmRingActivity, now), fontSize = 80.sp, fontWeight = FontWeight.Light)
+                SkyBackground(strength = if (snoozed) SKY_DIM else 1f, dawn = if (snoozed) 0.4f else 1f) {
+                    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 28.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val soft = MaterialTheme.colorScheme.onSurfaceVariant
+                        Spacer(Modifier.weight(1f))
+                        val snoozeEnd = a?.snoozeEndTime
+                        Text(
+                            when {
+                                mood -> "How did you wake up?"
+                                snoozed && snoozeEnd != null -> {
+                                    val left = ((snoozeEnd - now) / 1000).coerceAtLeast(0)
+                                    "Ringing again in ${left / 60}:${"%02d".format(left % 60)}"
+                                }
+                                else -> "Good morning"
+                            }, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
+                        )
+                        BigClock(fmtClock(this@AlarmRingActivity, now))
+                        Text(DateUtils.formatDateTime(this@AlarmRingActivity, now, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY), color = soft)
+                        Spacer(Modifier.weight(1.6f))
                         if (mood) {
-                            Text("How did you wake up?", style = MaterialTheme.typography.titleLarge)
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 listOf("good" to "Rested", "neutral" to "Okay", "bad" to "Groggy").forEach { (k, t) ->
-                                    FilledTonalButton(onClick = { stop(k) }) { Text(t) }
+                                    GlassButton(t, Modifier.weight(1f), height = 64.dp) { stop(k) }
                                 }
                             }
-                            TextButton(onClick = { stop(null) }) { Text("Skip") }
+                            TextButton(onClick = { stop(null) }, Modifier.padding(top = 10.dp)) { Text("Skip") }
                         } else {
-                            val snoozeEnd = a?.snoozeEndTime
-                            Text(
-                                if (snoozed && snoozeEnd != null) "Snoozing – ringing again in ${((snoozeEnd - now) / 1000).coerceAtLeast(0) / 60}:${"%02d".format(((snoozeEnd - now) / 1000).coerceAtLeast(0) % 60)}"
-                                else "Good morning", style = MaterialTheme.typography.titleLarge,
-                            )
-                            val canSnooze = a != null && a.canSnooze && a.strategy().canSnooze(now) && !snoozed
-                            if (canSnooze) OutlinedButton(onClick = { TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_SNOOZE, fromUi = true) },
-                                Modifier.fillMaxWidth().height(64.dp)) { Text("Snooze", fontSize = 20.sp) }
-                            Button(onClick = {
+                            MainButton("I'm up", height = 76.dp) {
                                 val valid = l != null && !l.alarmOnly && (System.currentTimeMillis() - l.startMs >= 15 * 60_000 || app.settings.keepShortSessions)
                                 if (app.settings.moodPrompt && valid) { mood = true; TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_STOP_SOUND, fromUi = true) }
                                 else stop(null)
-                            }, Modifier.fillMaxWidth().height(72.dp)) { Text("I'm up", fontSize = 22.sp) }
+                            }
+                            val canSnooze = a != null && a.canSnooze && a.strategy().canSnooze(now) && !snoozed
+                            if (canSnooze) GlassButton("Snooze", Modifier.padding(top = 14.dp).fillMaxWidth(), height = 64.dp) {
+                                TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_SNOOZE, fromUi = true)
+                            }
                         }
                     }
                 }

@@ -37,10 +37,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.kebasaa.lunora.LunoraApp
 import io.github.kebasaa.lunora.alarm.AlarmRingActivity
 import io.github.kebasaa.lunora.sleepaid.SleepAid
@@ -48,8 +46,8 @@ import io.github.kebasaa.lunora.tracking.Power
 import io.github.kebasaa.lunora.tracking.TrackingService
 import io.github.kebasaa.lunora.tracking.TrackingState
 import io.github.kebasaa.lunora.ui.theme.DeepNight
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
@@ -89,7 +87,7 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.alpha(alpha).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(fmtClock(c, now), fontSize = 76.sp, fontWeight = FontWeight.Light, color = Color(0xFFC9D3E6))
+            BigClock(fmtClock(c, now), Color(0xFFC9D3E6))
             val a = live.alarm
             Text(
                 when {
@@ -112,9 +110,9 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
             )
             Spacer(Modifier.height(24.dp))
             Box(contentAlignment = Alignment.Center) {
-                CircularProgressIndicator({ hold }, Modifier.size(120.dp))
+                CircularProgressIndicator({ hold }, Modifier.size(128.dp), strokeWidth = 5.dp, trackColor = Color(0x14FFFFFF))
                 Box(
-                    Modifier.size(104.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                    Modifier.size(108.dp).background(Color(0x14FFFFFF), CircleShape)
                         .pointerInput(Unit) {
                             detectTapGestures(onPress = {
                                 touched = System.currentTimeMillis()

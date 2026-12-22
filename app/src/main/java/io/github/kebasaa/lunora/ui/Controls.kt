@@ -22,15 +22,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.kebasaa.lunora.ui.theme.StageRem
 
 /** A switch that shows exactly [value]; it stays off when turning it on fails, e.g. after a refused permission. */
 @Composable
-fun Toggle(title: String, value: Boolean, sub: String? = null, onChange: (Boolean) -> Unit) {
+fun Toggle(title: String, value: Boolean, sub: String? = null, icon: ImageVector? = null, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        icon?.let { IconTile(it, StageRem) }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title)
+            Text(title, fontWeight = if (icon != null) FontWeight.Medium else null)
             sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Switch(value, null)
