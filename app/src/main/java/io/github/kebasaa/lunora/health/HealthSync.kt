@@ -61,7 +61,8 @@ class HealthSync(private val c: Context) {
         )
         runCatching { client.insertRecords(listOf(record)) }
         val steps = readSteps(s.startMs)
-        if (steps != null) app.db.sessions().upsert(s.copy(steps = steps, healthConnectId = id))
+        // Read again: the mood or notes may have been set while Health Connect was busy.
+        if (steps != null) app.db.sessions().get(id)?.let { app.db.sessions().upsert(it.copy(steps = steps, healthConnectId = id)) }
     }
 
     /** Steps between the previous session's end (or the night's midnight) and this start (06 §7.4). */

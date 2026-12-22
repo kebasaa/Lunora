@@ -322,10 +322,12 @@ private fun ClipsSection(s: SessionEntity) {
     var deleting by remember { mutableStateOf<ClipEntity?>(null) }
     var labelling by remember { mutableStateOf<ClipEntity?>(null) }
     val player = remember { mutableStateOf<MediaPlayer?>(null) }
-    DisposableEffect(Unit) { onDispose { player.value?.release() } }
+    val boost = remember { mutableStateOf<LoudnessEnhancer?>(null) }
+    DisposableEffect(Unit) { onDispose { boost.value?.release(); player.value?.release() } }
     val dir = File(app.repo.clipsDir, s.id)
 
     fun play(clip: ClipEntity) {
+        boost.value?.release(); boost.value = null
         player.value?.release(); player.value = null
         if (playing == clip.id) { playing = null; return }
         val mp = MediaPlayer()
@@ -333,7 +335,7 @@ private fun ClipsSection(s: SessionEntity) {
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
             mp.setDataSource(File(dir, clip.audioFile).absolutePath); mp.prepare()
             // Apply the stored playback gain so quiet clips are audible.
-            runCatching { LoudnessEnhancer(mp.audioSessionId).apply { setTargetGain((2000 * kotlin.math.log10(clip.playbackGain.toDouble())).toInt().coerceIn(0, 4000)); enabled = true } }
+            runCatching { LoudnessEnhancer(mp.audioSessionId).also { boost.value = it }.apply { setTargetGain((2000 * kotlin.math.log10(clip.playbackGain.toDouble())).toInt().coerceIn(0, 4000)); enabled = true } }
             mp.setOnCompletionListener { playing = null }
             mp.start()
             player.value = mp; playing = clip.id

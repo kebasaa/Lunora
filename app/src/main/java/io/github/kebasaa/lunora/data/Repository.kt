@@ -120,20 +120,22 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
             lightMedianLux = median(events.filter { it.type == "light15min" && (it.value ?: -1f) >= 0 }.map { it.value!!.toDouble() })?.toFloat(),
             breathingMedianBpm = breath?.medianBpm?.toFloat(), breathingTrackedRatio = breath?.trackedRatio?.toFloat(),
             flatLineMinutes = flat,
+            movementsPerHour = Metrics.movementsPerHour(movements.map { it.timeMs to it.intensity }, s.startMs, end, accelerometer = !soundBased).toFloat(),
             updatedMs = System.currentTimeMillis(),
         )
-        dao.upsert(computeMetrics(base, movements.size))
+        // A night counts once towards "usual"; analysing it again must not add it a second time.
+        dao.upsert(computeMetrics(base, movements.size, alreadyCounted = s.movementsPerHour != null))
     }
 
     /** Metrics that depend on history (06): quality, consistency, goal. */
-    private suspend fun computeMetrics(s: SessionEntity, movementCount: Int): SessionEntity {
+    private suspend fun computeMetrics(s: SessionEntity, movementCount: Int, alreadyCounted: Boolean): SessionEntity {
         val history = db.sessions().allStopped().filter { it.id != s.id && it.startMs < s.startMs }.map { it.toRecord() }
         val baselineKey = "mph:${s.deviceId}:${s.movementSource}"
         val baseline = db.baselines().get(baselineKey)
         val r = Metrics.compute(
             s.toRecord(), history, movementCount,
             Metrics.Baseline(baseline?.n ?: 0, baseline?.mean ?: 0.0, baseline?.m2 ?: 0.0),
-            settings.goals,
+            settings.goals, alreadyCounted,
         )
         db.baselines().upsert(BaselineEntity(baselineKey, r.newBaseline.n, r.newBaseline.mean, r.newBaseline.m2))
         return s.copy(
@@ -167,7 +169,8 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         db.sessions().deleteAll()
         db.baselines().deleteAll()
         clipsDir.deleteRecursively()
-        if (alsoSettings) settings.prefs.edit().clear().putBoolean("onboardingDone", true).apply()
+        if (alsoSettings) settings.prefs.edit().clear().putBoolean("onboardingDone", true).commit()
+        if (alsoSettings) { AlarmScheduler.scheduleReminder(c, settings); scheduleWeeklyReport() }
     }
 
     /** Sessions beyond the newest N nights with clips lose their audio. Returns how many clips would go for [mode]. */

@@ -673,6 +673,7 @@ class TrackingService : Service() {
             }
             is AlarmEffect.StartRinging -> {
                 pipeline?.stopForAlarm()
+                SleepAid.stop(this) // an all-night sleep sound would go on under the alarm
                 main.execute { ringer.start() }
                 notifyRinging(null)
                 runCatching {

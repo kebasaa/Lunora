@@ -53,7 +53,8 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 fun SwitchRow(title: String, value: Boolean, sub: String? = null, onChange: (Boolean) -> Unit) {
-    var v by remember { mutableStateOf(value) }
+    // Follows the parent when it changes the value itself, e.g. after a refused permission.
+    var v by remember(value) { mutableStateOf(value) }
     Row(Modifier.clickable { v = !v; onChange(v) }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title)
@@ -115,8 +116,10 @@ fun SettingsScreen(modifier: Modifier, open: (String) -> Unit) {
             withContext(Dispatchers.Main) { if (t == null || t.header.isEmpty()) message = "That file couldn't be read as CSV." else csvTable = t }
         }
     }
+    var health by remember { mutableStateOf(s.healthConnect) }
     val hcPermission = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
         s.healthConnect = granted.containsAll(HealthSync.PERMISSIONS)
+        health = s.healthConnect
         message = if (s.healthConnect) "Health Connect is on." else "Health Connect permissions were not granted."
     }
 
@@ -203,8 +206,10 @@ fun SettingsScreen(modifier: Modifier, open: (String) -> Unit) {
         Section("Health Connect") {
             if (!HealthSync.available(c)) Text("Health Connect isn't available on this phone.")
             else {
-                SwitchRow("Save nights and read steps", s.healthConnect) { on ->
-                    if (on) { s.healthConnect = true; hcPermission.launch(HealthSync.PERMISSIONS) } else s.healthConnect = false
+                // Stays off until the permission is really there.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Save nights and read steps", Modifier.weight(1f))
+                    Switch(health, { on -> if (on) hcPermission.launch(HealthSync.PERMISSIONS) else { health = false; s.healthConnect = false } })
                 }
                 TextButton(onClick = { scope.launch(Dispatchers.IO) { HealthSync(c).backfill() }; message = "Writing all nights to Health Connect." }) { Text("Write all past nights") }
             }

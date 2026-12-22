@@ -140,9 +140,11 @@ private fun ModuleView(store: ProgrammeStore, o: Pair<ProgrammeStore.Loaded, Pro
             }
             ModuleType.VIDEO -> m.media.firstOrNull()?.let { store.mediaKey(l, it) }?.let { key ->
                 OutlinedButton(onClick = {
-                    val f = java.io.File(key.removePrefix("file:"))
-                    val uri = androidx.core.content.FileProvider.getUriForFile(c, c.packageName + ".files", f)
-                    runCatching { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "video/*").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                    runCatching {
+                        val f = java.io.File(key.removePrefix("file:"))
+                        val uri = androidx.core.content.FileProvider.getUriForFile(c, c.packageName + ".files", f)
+                        c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "video/*").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    }
                 }) { Text("Watch") }
             }
             ModuleType.QUESTION -> {

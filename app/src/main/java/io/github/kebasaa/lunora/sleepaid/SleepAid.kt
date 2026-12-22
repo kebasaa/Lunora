@@ -21,14 +21,16 @@ import io.github.kebasaa.lunora.LunoraApp
 import io.github.kebasaa.lunora.Notifications
 import io.github.kebasaa.lunora.R
 import io.github.kebasaa.lunora.core.sound.Synth
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
 /** Sleep-aid sounds: generated noises (in code) plus the user's own files (08 §7). */
 object SleepAid {
-    @Volatile var playing = false
-        internal set
-    @Volatile var current: String? = null
-        internal set
+    /** Key of the sound that is playing, or null. */
+    val now = MutableStateFlow<String?>(null)
+    /** The last chosen sound could not be played. */
+    val failed = MutableStateFlow(false)
+    val playing: Boolean get() = now.value != null
     @Volatile var stopAtMs: Long? = null
         internal set
 
@@ -96,6 +98,8 @@ class SleepAidService : Service() {
 
     private fun play(key: String, timerMinutes: Int) {
         release()
+        SleepAid.failed.value = false
+        moveHistory.clear()
         timer = timerMinutes
         val am = getSystemService(AudioManager::class.java)
         focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs)
@@ -103,8 +107,18 @@ class SleepAidService : Service() {
         am.requestAudioFocus(focus!!)
         if (key.startsWith("file:")) {
             player = runCatching {
-                MediaPlayer().apply { setAudioAttributes(attrs); setDataSource(key.removePrefix("file:")); isLooping = true; setVolume(0f, 0f); prepare(); start() }
+                val p = MediaPlayer()
+                runCatching { p.apply { setAudioAttributes(attrs); setDataSource(key.removePrefix("file:")); isLooping = true; setVolume(0f, 0f); prepare(); start() } }
+                    .onFailure { p.release() }.getOrThrow()
             }.getOrNull()
+            if (player == null) {
+                // The file is gone or not playable: say so instead of pretending to play.
+                release()
+                SleepAid.failed.value = true
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return
+            }
         } else {
             val kind = runCatching { Synth.Noise.valueOf(key.removePrefix("gen:")) }.getOrDefault(Synth.Noise.PINK)
             val pcm = Synth.noise(kind)
@@ -114,13 +128,11 @@ class SleepAidService : Service() {
                     write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING); setLoopPoints(0, pcm.size, -1); setVolume(0f); play()
                 }
         }
-        SleepAid.playing = true
-        SleepAid.current = key
+        SleepAid.now.value = key
         startedAt = System.currentTimeMillis()
         SleepAid.stopAtMs = if (timerMinutes > 0) startedAt + timerMinutes * 60_000L else null
         fadeIn()
         main.postDelayed(::tick, 60_000)
-        (application as LunoraApp).settings.sleepAidSound = key
     }
 
     private fun setGain(g: Float) {
@@ -180,7 +192,7 @@ class SleepAidService : Service() {
         track?.let { runCatching { it.stop() }; it.release() }; track = null
         player?.let { runCatching { it.stop() }; it.release() }; player = null
         focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }; focus = null
-        SleepAid.playing = false
+        SleepAid.now.value = null
         SleepAid.stopAtMs = null
     }
 

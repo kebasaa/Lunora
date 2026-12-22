@@ -206,7 +206,7 @@ class Exporter(private val c: Context, private val db: LunoraDb, private val set
             while (true) {
                 val e = z.nextEntry ?: break
                 val f = File(tmp, e.name).canonicalFile
-                if (!f.path.startsWith(tmp.canonicalPath)) continue // zip-slip guard
+                if (!f.path.startsWith(tmp.canonicalPath + File.separator)) continue // zip-slip guard
                 if (e.isDirectory) { f.mkdirs(); continue }
                 f.parentFile?.mkdirs()
                 f.outputStream().use { z.copyTo(it) }
@@ -251,6 +251,8 @@ class Exporter(private val c: Context, private val db: LunoraDb, private val set
         fun JsonObject.f(k: String) = (this[k] as? JsonPrimitive)?.floatOrNull
         fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
         val id = o.str("id")!!
+        // The id becomes a folder name for the clips, and an archive may come from anywhere.
+        require(id.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "Unexpected night id" }
         val a = o["alarm"] as? JsonObject ?: JsonObject(emptyMap())
         val m = o["metrics"] as? JsonObject ?: JsonObject(emptyMap())
         val cal = o["calibration"] as? JsonObject ?: JsonObject(emptyMap())
@@ -291,7 +293,7 @@ class Exporter(private val c: Context, private val db: LunoraDb, private val set
             val audio = cl.str("audio") ?: return@forEach
             val wave = cl.str("wave") ?: return@forEach
             val src = File(tmp, audio)
-            if (!src.exists()) return@forEach
+            if (!src.exists() || ".." in audio.split('/') || ".." in wave.split('/')) return@forEach
             val dir = File(clipsDir, id).apply { mkdirs() }
             src.copyTo(File(dir, src.name), overwrite = true)
             File(tmp, wave).takeIf { it.exists() }?.copyTo(File(dir, File(wave).name), overwrite = true)
