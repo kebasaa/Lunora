@@ -46,6 +46,7 @@ import io.github.kebasaa.lunora.ui.fadeBottom
 import io.github.kebasaa.lunora.ui.settings.ProfileScreen
 import io.github.kebasaa.lunora.ui.settings.SettingsPage
 import io.github.kebasaa.lunora.ui.theme.LunoraTheme
+import io.github.kebasaa.lunora.ui.theme.NightSky
 import io.github.kebasaa.lunora.ui.theme.SKY_DIM
 import io.github.kebasaa.lunora.ui.theme.SkyBackground
 
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
         // Always light icons: the sky is dark in the light system theme too.
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
+        NightSky.preload(this)
         handle(intent)
         val app = application as LunoraApp
         if (app.tracking.live.value == null) AlarmOnly.publish(this)

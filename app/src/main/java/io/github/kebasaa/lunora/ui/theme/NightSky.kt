@@ -1,9 +1,14 @@
 package io.github.kebasaa.lunora.ui.theme
 
+import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.os.Build
+import android.util.DisplayMetrics
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -27,6 +32,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
+import java.util.stream.IntStream
+import kotlin.concurrent.thread
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -47,14 +57,16 @@ const val SKY_DIM = 0.45f
 fun SkyBackground(modifier: Modifier = Modifier, strength: Float = 1f, dawn: Float = 0.4f, content: @Composable BoxScope.() -> Unit) {
     val dimmed by animateFloatAsState(strength, tween(400), label = "strength")
     val risen by animateFloatAsState(dawn, tween(1_500), label = "dawn")
+    val c = LocalContext.current
     BoxWithConstraints(modifier.fillMaxSize().background(Night)) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        var sky by remember(w, h) { mutableStateOf(NightSky.cached(w, h)) }
+        var sky by remember(w, h) { mutableStateOf(NightSky.now(c, w, h)) }
         val ready = remember(w, h) { sky != null }
-        LaunchedEffect(w, h) { if (sky == null) sky = withContext(Dispatchers.Default) { NightSky.get(w, h) } }
-        // The first time it fades in; after that it is there at once.
-        val shown by animateFloatAsState(if (sky != null) 1f else if (ready) 1f else 0f, tween(600), label = "sky")
+        LaunchedEffect(w, h) { if (sky == null) sky = withContext(Dispatchers.Default) { NightSky.get(c, w, h) } }
+        // Only the very first time on this phone it has to be drawn, and fades in; after that it is there at once.
+        val shown by animateFloatAsState(if (sky != null) 1f else if (ready) 1f else 0f, tween(400), label = "sky")
+        if (shown < 1f) Box(Modifier.fillMaxSize().alpha(dimmed).background(Brush.verticalGradient(listOf(Color(0xFF090D1E), Color(0xFF161D34)))))
         sky?.let { Image(it, null, Modifier.fillMaxSize().alpha(shown * dimmed), contentScale = ContentScale.Crop) }
         Box(Modifier.fillMaxSize().drawBehind {
             if (size.minDimension <= 0f) return@drawBehind // a gradient needs a radius
@@ -74,20 +86,46 @@ fun SkyBackground(modifier: Modifier = Modifier, strength: Float = 1f, dawn: Flo
 }
 
 /**
- * Draws the sky itself, so there is no picture to license. It is drawn once per screen size and then reused: the haze
- * on a coarse grid that is scaled up, the stars at full size.
+ * Draws the sky itself, so there is no picture to license: the haze on a coarse grid that is scaled up, the stars at
+ * full size. That takes a moment, so it is done once per screen size and the result is kept in the app's cache.
  */
 object NightSky {
     private const val GRID = 4
-    private var last: Triple<Int, Int, ImageBitmap>? = null
+    /** Raise this when the drawing changes, so that kept pictures of the old one are dropped. */
+    private const val LOOK = "sky-2-"
+    @Volatile private var last: Triple<Int, Int, ImageBitmap>? = null
 
-    fun cached(w: Int, h: Int): ImageBitmap? = last?.takeIf { it.first == w && it.second == h }?.third
+    private fun cached(w: Int, h: Int): ImageBitmap? = last?.takeIf { it.first == w && it.second == h }?.third
+    private fun file(c: Context, w: Int, h: Int) = File(c.cacheDir, "$LOOK${w}x$h.jpg")
+
+    /** Loads or draws the sky for the window of [a] in the background, ahead of its first frame. */
+    fun preload(a: Activity) {
+        val (w, h) = if (Build.VERSION.SDK_INT >= 30) a.windowManager.currentWindowMetrics.bounds.let { it.width() to it.height() }
+        else DisplayMetrics().also { @Suppress("DEPRECATION") a.windowManager.defaultDisplay.getRealMetrics(it) }.let { it.widthPixels to it.heightPixels }
+        val app = a.applicationContext
+        if (cached(w, h) == null) thread(name = "lunora-sky") { get(app, w, h) }
+    }
+
+    /** The sky if it can be had without drawing it. Loading takes a few hundredths of a second, so the first frame waits. */
+    fun now(c: Context, w: Int, h: Int): ImageBitmap? =
+        cached(w, h) ?: if (runCatching { file(c, w, h).exists() }.getOrDefault(false)) get(c, w, h) else null
 
     @Synchronized
-    fun get(w: Int, h: Int): ImageBitmap? {
+    fun get(c: Context, w: Int, h: Int): ImageBitmap? {
         cached(w, h)?.let { return it }
         if (w <= 0 || h <= 0 || w > 8_192 || h > 8_192) return null
-        return runCatching { render(w, h).asImageBitmap() }.getOrNull()?.also { last = Triple(w, h, it) }
+        val kept = runCatching { file(c, w, h).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) } }.getOrNull()
+        val sky = kept ?: runCatching { render(w, h) }.getOrNull() ?: return null
+        if (kept == null) thread(name = "lunora-sky-save") { runCatching { save(c, sky, file(c, w, h)) } }
+        return sky.asImageBitmap().also { last = Triple(w, h, it) }
+    }
+
+    /** Written beside the target and renamed, so a half-written picture is never loaded. */
+    private fun save(c: Context, sky: Bitmap, to: File) {
+        c.cacheDir.listFiles()?.filter { it.name.startsWith("sky-") && !it.name.startsWith(LOOK) }?.forEach { it.delete() }
+        val tmp = File(to.path + ".tmp")
+        val ok = tmp.outputStream().use { sky.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        if (!ok || !tmp.renameTo(to)) tmp.delete()
     }
 
     private fun hash(x: Int, y: Int, seed: Int): Float {
@@ -137,24 +175,25 @@ object NightSky {
         val gw = (w / GRID).coerceAtLeast(2)
         val gh = (h / GRID).coerceAtLeast(2)
         val aspect = gh / gw.toFloat()
-        val rnd = Random(7)
         val haze = IntArray(gw * gh)
-        for (j in 0 until gh) {
+        // On all cores: rows don't depend on each other.
+        IntStream.range(0, gh).parallel().forEach { j ->
             val y = j / gw.toFloat()
             val t = j / gh.toFloat()
             for (i in 0 until gw) {
                 val x = i / gw.toFloat()
                 val d = band(x, y, aspect)
                 val clouds = cloud(x * 3.2f, y * 3.2f, 23, 5)
-                val fine = cloud(x * 9, y * 9, 41, 4)
                 val wide = bell(d, 0.26f)
                 val core = bell(d + 0.02f, 0.10f)
+                val middle = abs(d) < 0.32f // outside it, the fine detail below can't be seen
+                val fine = if (middle) cloud(x * 9, y * 9, 41, 4) else 0f
                 // Dark dust in front of the bright middle.
-                val lane = bell(d - 0.012f + (cloud(x * 5, y * 5, 57, 5) - 0.5f) * 0.30f, 0.045f)
-                val dust = lane * ((cloud(x * 4.5f, y * 4.5f, 71, 5) - 0.40f) / 0.22f).coerceIn(0f, 1f)
+                val lane = if (middle) bell(d - 0.012f + (cloud(x * 5, y * 5, 57, 5) - 0.5f) * 0.30f, 0.045f) else 0f
+                val dust = if (lane > 0.002f) lane * ((cloud(x * 4.5f, y * 4.5f, 71, 5) - 0.40f) / 0.22f).coerceIn(0f, 1f) else 0f
                 val glow = (wide * (0.12f + 0.55f * clouds) + core * (0.10f + 0.96f * fine * clouds)).coerceIn(0f, 1f) * (1 - 0.62f * dust) * 0.62f
                 val warm = (core * 0.75f).coerceIn(0f, 1f)
-                val grain = rnd.nextFloat() - 0.5f // hides the steps between very dark shades
+                val grain = hash(i, j, 97) - 0.5f // hides the steps between very dark shades
                 fun channel(top: Float, bottom: Float, cool: Float, warmth: Float) =
                     (top + (bottom - top) * t + (cool + (warmth - cool) * warm) * glow + grain + 0.5f).toInt().coerceIn(0, 255)
                 haze[j * gw + i] = (0xFF shl 24) or (channel(9f, 22f, 112f, 214f) shl 16) or (channel(13f, 29f, 130f, 176f) shl 8) or channel(30f, 52f, 190f, 150f)
@@ -166,6 +205,7 @@ object NightSky {
         canvas.drawBitmap(small, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
         small.recycle()
 
+        val rnd = Random(7)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val tints = intArrayOf(0xFFFFFF, 0xC8D8FF, 0xFFE2C4)
         val scale = w.coerceAtMost(h) / 1080f
