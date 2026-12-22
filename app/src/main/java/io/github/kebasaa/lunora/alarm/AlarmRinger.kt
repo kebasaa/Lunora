@@ -5,14 +5,11 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.media.AudioAttributes
 import android.media.AudioFocusRequest
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioTrack
-import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -22,10 +19,7 @@ import io.github.kebasaa.lunora.core.alarm.DoubleTapDetector
 import io.github.kebasaa.lunora.core.alarm.PickupDetector
 import io.github.kebasaa.lunora.core.alarm.Vibration
 import io.github.kebasaa.lunora.core.alarm.VolumeRamp
-import io.github.kebasaa.lunora.core.sound.Synth
-import io.github.kebasaa.lunora.data.FadeIn
 import io.github.kebasaa.lunora.data.Settings
-import java.io.File
 
 /** Plays the alarm on USAGE_ALARM with the fade-in ramp, vibration timing and snooze gestures (05 §5–6). */
 class AlarmRinger(private val c: Context, private val settings: Settings, private val onGestureSnooze: () -> Unit) {
@@ -34,23 +28,21 @@ class AlarmRinger(private val c: Context, private val settings: Settings, privat
     private val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= 31) c.getSystemService(VibratorManager::class.java).defaultVibrator
         else @Suppress("DEPRECATION") c.getSystemService(Vibrator::class.java)
     private val sm = c.getSystemService(SensorManager::class.java)
-    private var track: AudioTrack? = null
-    private var player: MediaPlayer? = null
+    private val player = AlarmPlayer(c)
+    private val volume = AlarmVolume(c, settings)
+    private val wakeLock = c.getSystemService(PowerManager::class.java)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lunora:alarm").apply { setReferenceCounted(false) }
     private var focus: AudioFocusRequest? = null
-    private var startedAt = 0L
-    private var savedVolume: Int? = null
+    private var soundStartedAt = 0L
     var vibrating = false
         private set
     var playing = false
         private set
     private var gestureListener: SensorEventListener? = null
 
-    private val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-
     fun start() {
         stopNow()
-        startedAt = SystemClock.elapsedRealtime()
+        wakeLock.acquire(RING_WAKE_MS)
         val plan = Vibration.plan(settings.vibration, settings.safetyVibration)
         plan.soundDelayMs?.let { d -> main.postDelayed({ startSound() }, d) }
         plan.vibrationDelayMs?.let { d -> main.postDelayed({ startVibration() }, d) }
@@ -58,65 +50,32 @@ class AlarmRinger(private val c: Context, private val settings: Settings, privat
     }
 
     private fun startSound() {
-        focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs)
-            .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS) stopSoundOnly() }.build()
-        am.requestAudioFocus(focus!!)
-        settings.alarmVolume?.let { pct ->
-            if (savedVolume == null) savedVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
-            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-            am.setStreamVolume(AudioManager.STREAM_ALARM, (max * pct / 100).coerceAtLeast(1), 0)
-        }
-        val sound = settings.alarmSound
-        val custom = sound.removePrefix("file:").takeIf { sound.startsWith("file:") }?.let(::File)?.takeIf { it.exists() }
-        if (custom != null && playFile(custom)) Unit else playBuiltin(sound)
-        playing = true
+        // Asking for focus pauses other players. Losing it is ignored: another app must not be able to silence the alarm.
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(AlarmPlayer.ATTRIBUTES)
+            .setOnAudioFocusChangeListener { }.build()
+        focus = request
+        runCatching { am.requestAudioFocus(request) }
+        volume.raise()
+        // The fade counts from here, not from the start of ringing: with vibration first, the sound comes minutes later.
+        soundStartedAt = SystemClock.elapsedRealtime()
+        playing = player.play(settings.alarmSound, volumeNow())
+        if (!playing && !vibrating) startVibration()
         rampTick()
     }
 
-    private fun playFile(f: File): Boolean = runCatching {
-        player = MediaPlayer().apply {
-            setAudioAttributes(attrs); setDataSource(f.absolutePath); isLooping = true; setVolume(0f, 0f); prepare(); start()
-        }
-    }.isSuccess
-
-    private fun playBuiltin(sound: String) {
-        val idx = when {
-            sound == "random" -> (0 until Synth.ALARMS.size).random()
-            sound.startsWith("builtin:") -> sound.removePrefix("builtin:").toIntOrNull() ?: 0
-            else -> 0
-        }
-        val pcm = Synth.alarm(idx)
-        val t = AudioTrack.Builder().setAudioAttributes(attrs)
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(Synth.RATE)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size * 4).build()
-        t.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
-        t.setLoopPoints(0, pcm.size, -1)
-        t.setVolume(0f)
-        t.play()
-        track = t
-    }
-
-    private fun volumeNow(): Float {
-        val elapsed = SystemClock.elapsedRealtime() - startedAt
-        return when (settings.fadeIn) {
-            FadeIn.OFF -> 1f
-            FadeIn.STANDARD -> VolumeRamp.volumeAt(elapsed).toFloat()
-            FadeIn.SLOW -> VolumeRamp.volumeAt(elapsed * 105 / 300).toFloat()
-        }
-    }
+    private fun volumeNow(): Float =
+        VolumeRamp.volumeAt(SystemClock.elapsedRealtime() - soundStartedAt, settings.fadeIn.ms).toFloat()
 
     private fun rampTick() {
         if (!playing) return
         val v = volumeNow()
-        track?.setVolume(v)
-        player?.setVolume(v, v)
-        if (v < 1f) main.postDelayed(::rampTick, 150)
+        player.setVolume(v)
+        if (v < 1f) main.postDelayed(::rampTick, 100)
     }
 
     private fun startVibration() {
         vibrating = true
-        vibrator.vibrate(VibrationEffect.createWaveform(Vibration.PATTERN, 0), attrs)
+        vibrator.vibrate(VibrationEffect.createWaveform(Vibration.PATTERN, 0), AlarmPlayer.ATTRIBUTES)
     }
 
     private fun startGestures() {
@@ -127,8 +86,11 @@ class AlarmRinger(private val c: Context, private val settings: Settings, privat
         val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         val pickup = PickupDetector(gyro != null)
         val tap = DoubleTapDetector(System.currentTimeMillis())
+        val from = SystemClock.elapsedRealtime() + GESTURE_GRACE_MS
         val l = object : SensorEventListener {
             override fun onSensorChanged(e: SensorEvent) {
+                // Reaching for the phone or a nudge as it starts ringing is not a snooze.
+                if (SystemClock.elapsedRealtime() < from) return
                 val v = e.values
                 val hit = if (e.sensor.type == Sensor.TYPE_GYROSCOPE || (gyro == null && e.sensor.type == Sensor.TYPE_ACCELEROMETER)) {
                     pickupOn && pickup.push(v[0].toDouble(), v[1].toDouble(), v[2].toDouble())
@@ -154,28 +116,35 @@ class AlarmRinger(private val c: Context, private val settings: Settings, privat
         fun step() {
             val k = 1f - (SystemClock.elapsedRealtime() - start).toFloat() / VolumeRamp.STOP_FADE_MS
             if (k <= 0f || !playing) { stopNow(); onDone(); return }
-            track?.setVolume(from * k); player?.setVolume(from * k, from * k)
+            player.setVolume(from * k)
             main.postDelayed(::step, 10)
         }
         step()
     }
 
-    fun stopSoundOnly() {
+    private fun stopSound() {
         playing = false
-        track?.let { runCatching { it.stop() }; it.release() }; track = null
-        player?.let { runCatching { it.stop() }; it.release() }; player = null
-        focus?.let { am.abandonAudioFocusRequest(it) }; focus = null
-        savedVolume?.let { am.setStreamVolume(AudioManager.STREAM_ALARM, it, 0) }; savedVolume = null
+        player.stop()
+        focus?.let { runCatching { am.abandonAudioFocusRequest(it) } }; focus = null
+        volume.restore()
     }
 
+    /** Stop everything at once: sound, vibration (also a planned one) and the snooze gestures. */
     fun stopNow() {
         main.removeCallbacksAndMessages(null)
         gestureListener?.let(sm::unregisterListener); gestureListener = null
         vibrator.cancel(); vibrating = false
-        stopSoundOnly()
+        stopSound()
+        if (wakeLock.isHeld) wakeLock.release()
     }
 
     fun notPossible() {
         vibrator.vibrate(VibrationEffect.createOneShot(Vibration.NOT_POSSIBLE_MS, VibrationEffect.DEFAULT_AMPLITUDE))
+    }
+
+    private companion object {
+        const val GESTURE_GRACE_MS = 5_000L
+        /** Longer than any ringing: the auto-snooze ends it after 30 minutes at most. */
+        const val RING_WAKE_MS = 35 * 60_000L
     }
 }

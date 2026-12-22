@@ -1,7 +1,6 @@
 package io.github.kebasaa.lunora.ui
 
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -39,7 +38,6 @@ import io.github.kebasaa.lunora.alarm.AlarmScheduler
 import io.github.kebasaa.lunora.core.alarm.AlarmType
 import io.github.kebasaa.lunora.core.alarm.SnoozeMode
 import io.github.kebasaa.lunora.core.alarm.VibrationMode
-import io.github.kebasaa.lunora.core.sound.Synth
 import io.github.kebasaa.lunora.data.ClipRetention
 import io.github.kebasaa.lunora.data.Exporter
 import io.github.kebasaa.lunora.data.FadeIn
@@ -49,7 +47,6 @@ import io.github.kebasaa.lunora.health.HealthSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -76,7 +73,7 @@ fun <T> Choice(title: String, options: List<Pair<T, String>>, value: T, onChange
 }
 
 @Composable
-fun SettingsScreen(modifier: Modifier) {
+fun SettingsScreen(modifier: Modifier, open: (String) -> Unit) {
     val c = LocalContext.current
     val app = LunoraApp.instance
     val s = app.settings
@@ -117,15 +114,6 @@ fun SettingsScreen(modifier: Modifier) {
             withContext(Dispatchers.Main) { if (t == null || t.header.isEmpty()) message = "That file couldn't be read as CSV." else csvTable = t }
         }
     }
-    val alarmFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri ?: return@rememberLauncherForActivityResult
-        val name = c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "alarm"
-        val dir = File(c.filesDir, "alarm").apply { deleteRecursively(); mkdirs() }
-        val f = File(dir, name.replace('/', '_'))
-        c.contentResolver.openInputStream(uri)?.use { i -> f.outputStream().use { i.copyTo(it) } }
-        s.alarmSound = "file:${f.absolutePath}"; s.alarmSoundTitle = name.substringBeforeLast('.')
-        message = "Alarm sound set to ${s.alarmSoundTitle}."
-    }
     val hcPermission = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
         s.healthConnect = granted.containsAll(HealthSync.PERMISSIONS)
         message = if (s.healthConnect) "Health Connect is on." else "Health Connect permissions were not granted."
@@ -136,11 +124,12 @@ fun SettingsScreen(modifier: Modifier) {
         Section("Alarm") {
             Choice("Default alarm", listOf(AlarmType.SMART to "Smart", AlarmType.REGULAR to "Exact", AlarmType.NONE to "None"), s.alarmType) { s.alarmType = it }
             Choice("Wake window", WINDOWS_MIN.map { it * 60 to "$it min" }, s.windowSeconds) { s.windowSeconds = it }
-            Choice("Sound", Synth.ALARMS.mapIndexed { i, p -> "builtin:$i" to p.key.replace('_', ' ').replaceFirstChar { it.uppercase() } } + ("random" to "Surprise me"),
-                s.alarmSound) { s.alarmSound = it }
-            TextButton(onClick = { alarmFile.launch(arrayOf("audio/*")) }) { Text(s.alarmSoundTitle?.let { "Own sound: $it" } ?: "Use my own sound") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Sound: ${alarmSoundName(s)}", Modifier.weight(1f))
+                TextButton(onClick = { open("sound") }) { Text("Choose") }
+            }
             Choice("Volume", listOf<Pair<Int?, String>>(null to "System", 30 to "30 %", 50 to "50 %", 70 to "70 %", 100 to "100 %"), s.alarmVolume) { s.alarmVolume = it }
-            Choice("Fade in", listOf(FadeIn.OFF to "Off", FadeIn.STANDARD to "About 2 min", FadeIn.SLOW to "About 5 min"), s.fadeIn) { s.fadeIn = it }
+            Choice("Fade in", listOf(FadeIn.OFF to "Off", FadeIn.SHORT to "30 s", FadeIn.STANDARD to "1 min", FadeIn.SLOW to "3 min"), s.fadeIn) { s.fadeIn = it }
             Choice("Vibration", listOf(VibrationMode.AS_BACKUP to "As backup", VibrationMode.NEVER to "Never", VibrationMode.ONLY to "Vibrate only"), s.vibration) { s.vibration = it }
             SwitchRow("Safety vibration after 6 min", s.safetyVibration, "Only when vibration is set to never") { s.safetyVibration = it }
             Choice("Snooze", listOf(SnoozeMode.INTELLIGENT to "Smart", SnoozeMode.REGULAR to "Fixed", SnoozeMode.OFF to "Off"), s.snoozeMode) { s.snoozeMode = it }

@@ -29,6 +29,7 @@ import io.github.kebasaa.lunora.core.alarm.AlarmData
 import io.github.kebasaa.lunora.core.alarm.AlarmEffect
 import io.github.kebasaa.lunora.core.alarm.AlarmMachine
 import io.github.kebasaa.lunora.core.alarm.AlarmState
+import io.github.kebasaa.lunora.core.alarm.AlarmType
 import io.github.kebasaa.lunora.core.alarm.AutoStopPolicy
 import io.github.kebasaa.lunora.core.alarm.FireReason
 import io.github.kebasaa.lunora.core.alarm.MovementEvent
@@ -147,6 +148,8 @@ class TrackingService : Service() {
     private var lastMovementMs = 0L
     private val liveMerger = io.github.kebasaa.lunora.core.analysis.LiveMovementMerger()
     private var ringingSince = 0L
+    /** "I'm up" was pressed and the mood question is open: nothing may ring, vibrate or snooze any more. */
+    private var gotUp = false
     private var lightPeak = -1f
     private var freeSpaceOk = true
     private var loops: Job? = null
@@ -237,7 +240,7 @@ class TrackingService : Service() {
                 ACTION_ALARM -> { ensureRestored(); onAlarm(intent!!.getIntExtra(EXTRA_ARG, -1)) }
                 ACTION_SNOOZE -> { ensureRestored(); snooze() }
                 ACTION_STOP -> { ensureRestored(); stopFromUser() }
-                ACTION_STOP_SOUND -> ringer.stopSoundOnly()
+                ACTION_STOP_SOUND -> { ensureRestored(); silence() }
                 ACTION_TIME_CHANGED -> { ensureRestored(); timeChanged() }
                 ACTION_RESCHEDULE -> { ensureRestored(); reschedule(intent!!.getLongExtra(EXTRA_ALARM_MS, -1)) }
                 ACTION_RESTORE -> ensureRestored(updated = intent?.getIntExtra(EXTRA_ARG, 0) == 1)
@@ -256,7 +259,7 @@ class TrackingService : Service() {
         val zone = ZoneId.systemDefault()
         val src = sourceName()
         val a = alarmAt?.let {
-            AlarmData.create(it, now, if (settings.alarmType == io.github.kebasaa.lunora.core.alarm.AlarmType.SMART) settings.windowSeconds else 0,
+            AlarmData.create(it, now, windowSetting(),
                 settings.snoozeMode, settings.regularSnoozeSeconds)
         }
         val id = UUID.randomUUID().toString()
@@ -286,6 +289,9 @@ class TrackingService : Service() {
         publish()
         io.github.kebasaa.lunora.widget.WidgetState.refresh(this)
     }
+
+    /** Seconds of wake window for a new alarm; 0 = ring at the exact time. */
+    private fun windowSetting() = if (settings.alarmType == AlarmType.SMART) settings.windowSeconds else 0
 
     private fun sourceName(): String = when {
         !hasMic() -> "accelerometer"
@@ -423,13 +429,18 @@ class TrackingService : Service() {
                 }
             }
             if (tick % 180 == 0L && lightPeak >= 0) { event(now, "light15min", value = lightPeak); lightPeak = -1f }
-            if (alarm?.state == AlarmState.FIRED) {
-                val policy = AutoStopPolicy(settings.autoSnoozeMinutes * 60_000L)
-                when (policy.check(ringingSince, now, alarm!!.autoSnoozeCount)) {
-                    AutoStopPolicy.Action.AUTO_SNOOZE -> apply(AlarmMachine.snooze(alarm!!, now, auto = true))
-                    AutoStopPolicy.Action.STOP -> stopFromUser()
-                    AutoStopPolicy.Action.NONE -> Unit
-                }
+            val limit = settings.autoSnoozeMinutes * 60_000L
+            val action = when {
+                // Already up, but the mood question was never answered.
+                gotUp -> if (now - ringingSince >= limit) AutoStopPolicy.Action.STOP else AutoStopPolicy.Action.NONE
+                alarm?.state == AlarmState.FIRED -> AutoStopPolicy(limit).check(ringingSince, now, alarm!!.autoSnoozeCount)
+                else -> AutoStopPolicy.Action.NONE
+            }
+            when (action) {
+                AutoStopPolicy.Action.AUTO_SNOOZE -> apply(AlarmMachine.snooze(alarm!!, now, auto = true))
+                // Ending the night cancels this loop, so it can't run inside it: the night would never be saved.
+                AutoStopPolicy.Action.STOP -> { scope.launch { stopFromUser() }; return }
+                AutoStopPolicy.Action.NONE -> Unit
             }
             publish()
         }
@@ -533,6 +544,7 @@ class TrackingService : Service() {
     }
 
     private fun fire(reason: FireReason) {
+        if (gotUp) return
         val a = alarm ?: return
         val now = System.currentTimeMillis()
         val res = AlarmMachine.fire(a, now, reason)
@@ -543,11 +555,23 @@ class TrackingService : Service() {
     }
 
     private fun snooze() {
+        if (gotUp) return
         val a = alarm ?: return
         val res = AlarmMachine.snooze(a, System.currentTimeMillis())
         if (res.alarm.state == AlarmState.SNOOZED && a.state != AlarmState.SNOOZED) event(System.currentTimeMillis(), "alarmSnoozed")
         apply(res)
         publish()
+    }
+
+    /** "I'm up": the alarm is over, but the night stays open until the mood question is answered. */
+    private fun silence() {
+        val state = alarm?.state
+        if (state != AlarmState.FIRED && state != AlarmState.SNOOZED) return
+        gotUp = true
+        ringingSince = System.currentTimeMillis()
+        AlarmScheduler.cancel(this, AlarmScheduler.SNOOZE_END)
+        main { ringer.stopNow() }
+        notifyRinging(null)
     }
 
     private fun apply(res: AlarmMachine.Result) {
@@ -586,7 +610,7 @@ class TrackingService : Service() {
 
     private fun notifyRinging(snoozedUntil: String?) {
         val a = alarm ?: return
-        val n = Notifications.ringing(this, a.canSnooze && a.strategy().canSnooze(System.currentTimeMillis()), snoozedUntil)
+        val n = Notifications.ringing(this, !gotUp && a.canSnooze && a.strategy().canSnooze(System.currentTimeMillis()), snoozedUntil)
         fgNotification = n
         Notifications.post(this, Notifications.ID_TRACKING, n)
     }
@@ -605,7 +629,7 @@ class TrackingService : Service() {
         val a = alarm
         if (a == null) {
             val now = System.currentTimeMillis()
-            setupAlarm(AlarmData.create(newSetMs, now, settings.windowSeconds, settings.snoozeMode, settings.regularSnoozeSeconds), now, fresh = true)
+            setupAlarm(AlarmData.create(newSetMs, now, windowSetting(), settings.snoozeMode, settings.regularSnoozeSeconds), now, fresh = true)
         } else if (a.setTime != newSetMs) shiftAlarm(newSetMs)
         rec = rec?.copy(alarmLocal = LocalDateTime.ofInstant(Instant.ofEpochMilli(newSetMs), ZoneId.systemDefault()).toString(), alarm = alarm)
             ?.also { store.save(it) }
@@ -616,7 +640,10 @@ class TrackingService : Service() {
         val a = alarm ?: return
         val now = System.currentTimeMillis()
         val re = AlarmData.create(newSet, now, a.windowSettingSeconds, a.snoozeMode, a.regularSnoozeSeconds)
-        listOf(AlarmScheduler.ARM, AlarmScheduler.DEADLINE).forEach { AlarmScheduler.cancel(this, it) }
+        // Also the snooze alarms: a snooze of the old alarm must not ring after the change.
+        listOf(AlarmScheduler.ARM, AlarmScheduler.DEADLINE, AlarmScheduler.NO_SNOOZE, AlarmScheduler.SNOOZE_END).forEach { AlarmScheduler.cancel(this, it) }
+        if (a.state == AlarmState.FIRED) main { ringer.stopNow() }
+        gotUp = false
         rule = null
         setupAlarm(re, now, fresh = false)
         scope.launch(Dispatchers.IO) {

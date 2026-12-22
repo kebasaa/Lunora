@@ -38,6 +38,8 @@ class LunoraApp : Application() {
         publishShortcuts()
         // Before the first unlock after a reboot only device-protected storage exists; the database is not readable.
         if (io.github.kebasaa.lunora.data.DirectBoot.unlocked(this)) appScope.launch {
+            // Keep a copy of the alarm sound that can be read before the first unlock after a reboot.
+            io.github.kebasaa.lunora.alarm.AlarmSound.prepare(this@LunoraApp, settings.alarmSound)
             repo.seedNotes()
             repo.applyClipRetention()
             if (settings.analysisCheckedFor != BuildConfig.VERSION_CODE) {

@@ -124,6 +124,7 @@ private fun Main(nav: Nav) {
             top.startsWith("night:") -> NightDetailScreen(top.removePrefix("night:"), onBack = { nav.pop() }, open = { nav.push(it) })
             top == "report" -> ReportScreen(onBack = { nav.pop() })
             top == "sleepaid" -> SleepAidScreen(onBack = { nav.pop() }, onProgrammes = { nav.push("programmes") })
+            top == "sound" -> io.github.kebasaa.lunora.ui.SoundPickerScreen(onBack = { nav.pop() })
             top == "programmes" -> io.github.kebasaa.lunora.ui.ProgrammesScreen(onBack = { nav.pop() })
         }
         return
@@ -142,10 +143,10 @@ private fun Main(nav: Nav) {
     ) { pad ->
         val m = Modifier.padding(pad)
         when (nav.tab) {
-            "sleep" -> SleepScreen(m, openSleepAid = { nav.push("sleepaid") })
+            "sleep" -> SleepScreen(m, open = { nav.push(it) })
             "journal" -> JournalScreen(m, open = { nav.push(it) })
             "stats" -> StatsScreen(m, open = { nav.push(it) })
-            else -> SettingsScreen(m)
+            else -> SettingsScreen(m, open = { nav.push(it) })
         }
     }
 }

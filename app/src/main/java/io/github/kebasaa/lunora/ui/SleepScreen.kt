@@ -67,7 +67,7 @@ fun nextAlarmMs(minutes: Int): Long =
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SleepScreen(modifier: Modifier, openSleepAid: () -> Unit) {
+fun SleepScreen(modifier: Modifier, open: (String) -> Unit) {
     val c = LocalContext.current
     val app = LunoraApp.instance
     val s = app.settings
@@ -154,11 +154,17 @@ fun SleepScreen(modifier: Modifier, openSleepAid: () -> Unit) {
                 }
             } else Text("Lunora will record your night without waking you.")
         }
+        if (type != AlarmType.NONE) Section("Alarm sound") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(alarmSoundName(s), Modifier.weight(1f))
+                TextButton(onClick = { open("sound") }) { Text("Choose") }
+            }
+        }
         Section("Sleep sound") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val sel = s.sleepAidSound?.let { k -> SleepAid.all(c).firstOrNull { it.key == k } }
                 Text(sel?.let { it.title ?: c.getString(it.titleRes!!) } ?: "None selected", Modifier.weight(1f))
-                TextButton(onClick = openSleepAid) { Text("Choose") }
+                TextButton(onClick = { open("sleepaid") }) { Text("Choose") }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -241,7 +247,16 @@ fun SleepScreen(modifier: Modifier, openSleepAid: () -> Unit) {
 @Composable
 private fun Warnings(c: Context) {
     val pm = c.getSystemService(PowerManager::class.java)
-    val items = buildList {
+    val items = buildList<Pair<String, () -> Unit>> {
+        val audio = c.getSystemService(android.media.AudioManager::class.java)
+        if (LunoraApp.instance.settings.alarmVolume == null && audio.getStreamVolume(android.media.AudioManager.STREAM_ALARM) == 0)
+            add("The phone's alarm volume is at zero. Lunora will ring at half volume." to {
+                runCatching { audio.adjustStreamVolume(android.media.AudioManager.STREAM_ALARM, android.media.AudioManager.ADJUST_RAISE, android.media.AudioManager.FLAG_SHOW_UI) }
+            })
+        if (c.getSystemService(android.app.NotificationManager::class.java).currentInterruptionFilter == android.app.NotificationManager.INTERRUPTION_FILTER_NONE)
+            add("Do Not Disturb is set to total silence, which also silences alarms." to {
+                c.startActivity(Intent(AndroidSettings.ACTION_SOUND_SETTINGS))
+            })
         if (!pm.isIgnoringBatteryOptimizations(c.packageName)) add("Battery optimisation may stop Lunora at night." to {
             c.startActivity(Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${c.packageName}")))
         })

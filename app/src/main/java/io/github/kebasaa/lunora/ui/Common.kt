@@ -13,10 +13,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import io.github.kebasaa.lunora.LunoraApp
 import java.time.Instant
 import java.time.LocalTime
@@ -45,6 +52,18 @@ fun fmtDuration(seconds: Int?): String {
 
 fun pct(x: Float?) = x?.let { "${Math.round(it * 100)} %" } ?: "–"
 fun pct(x: Double?) = x?.let { "${Math.round(it * 100)} %" } ?: "–"
+
+/** Runs [block] on each [event] of the activity while this composable is shown. */
+@Composable
+fun OnLifecycle(event: Lifecycle.Event, block: () -> Unit) {
+    val owner = LocalContext.current as? LifecycleOwner ?: return
+    val current by rememberUpdatedState(block)
+    DisposableEffect(owner) {
+        val o = LifecycleEventObserver { _, e -> if (e == event) current() }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
+}
 
 @Composable
 fun Section(title: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {

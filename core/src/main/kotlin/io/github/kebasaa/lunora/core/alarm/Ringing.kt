@@ -1,45 +1,23 @@
 package io.github.kebasaa.lunora.core.alarm
 
-import kotlin.math.min
+import kotlin.math.sqrt
 
-/** Fade-in volume curve (05 §5.3). Gain g ramps in steps; output volume = min(g, cap)². */
+/**
+ * Fade-in volume curve (05 §5.3). Starts silent and rises in one smooth curve, without steps or flat stretches, to full
+ * volume after [DEFAULT_MS]. The exponent is a compromise: a straight line in amplitude jumps out of the silence, a
+ * straight line in loudness stays inaudible for most of the fade. With this one an alarm is heard after 5 to 10 s.
+ */
 object VolumeRamp {
-    data class Segment(val from: Double, val to: Double, val stepMs: Long, val holdMs: Long = 0)
+    const val DEFAULT_MS = 60_000L
 
-    private const val STEP = 0.005
-    val DEFAULT = listOf(
-        Segment(0.005, 0.25, 400),
-        Segment(0.25, 0.25, 0, holdMs = 30_000),
-        Segment(0.25, 0.50, 400),
-        Segment(0.50, 0.50, 0, holdMs = 20_000),
-        Segment(0.50, 1.00, 150),
-    )
-
-    private fun steps(seg: Segment) = Math.round((seg.to - seg.from) / STEP).toInt()
-    private fun duration(seg: Segment) = if (seg.holdMs > 0) seg.holdMs else steps(seg) * seg.stepMs
-
-    fun totalMs(curve: List<Segment> = DEFAULT): Long = curve.sumOf { duration(it) }
-
-    /** Linear gain after [elapsedMs] of ringing. */
-    fun gainAt(elapsedMs: Long, curve: List<Segment> = DEFAULT): Double {
-        var t = elapsedMs
-        for (seg in curve) {
-            val d = duration(seg)
-            if (t < d) {
-                if (seg.holdMs > 0) return seg.from
-                return seg.from + (t / seg.stepMs) * STEP
-            }
-            t -= d
-        }
-        return curve.last().to
+    /** Output amplitude, 0..1, after [elapsedMs] of ringing with a fade of [durationMs] (0 = no fade). */
+    fun volumeAt(elapsedMs: Long, durationMs: Long = DEFAULT_MS): Double {
+        if (durationMs <= 0) return 1.0
+        val t = (elapsedMs.toDouble() / durationMs).coerceIn(0.0, 1.0)
+        return t * sqrt(t)
     }
 
-    fun volumeAt(elapsedMs: Long, cap: Double = 1.0, curve: List<Segment> = DEFAULT): Double {
-        val g = min(gainAt(elapsedMs, curve), cap)
-        return g * g
-    }
-
-    /** Stop fade: gain falls in 1/100 steps every 10 ms. */
+    /** Fade-out when the alarm is stopped or snoozed. */
     const val STOP_FADE_MS = 1_000L
 }
 

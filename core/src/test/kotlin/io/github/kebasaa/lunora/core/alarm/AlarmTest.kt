@@ -178,13 +178,20 @@ class SnoozeAndRingingTest {
         assertEquals(180, (SnoozeStrategy.of(SnoozeMode.INTELLIGENT, 300, noWindow) as SnoozeStrategy.Regular).seconds)
     }
 
-    @Test fun rampReachesFullVolumeAfterAbout105s() {
-        assertEquals(105_000.0, VolumeRamp.totalMs().toDouble(), 1_000.0)
-        assertEquals(0.005 * 0.005, VolumeRamp.volumeAt(0), 1e-12)
-        assertEquals(0.0625, VolumeRamp.volumeAt(40_000), 1e-9)
-        assertEquals(0.25, VolumeRamp.volumeAt(85_000), 1e-9)
-        assertEquals(1.0, VolumeRamp.volumeAt(200_000), 1e-9)
-        assertEquals(0.25, VolumeRamp.volumeAt(200_000, cap = 0.5), 1e-9)
+    @Test fun rampStartsSilentAndRisesSmoothlyToFullVolume() {
+        assertEquals(0.0, VolumeRamp.volumeAt(0), 0.0)
+        assertEquals(1.0, VolumeRamp.volumeAt(60_000), 1e-9)
+        assertEquals(1.0, VolumeRamp.volumeAt(600_000), 1e-9)
+        // Heard (-35 dB or more) within ten seconds, and never a sudden step.
+        assertTrue(VolumeRamp.volumeAt(10_000) > 0.0178)
+        val v = (0..600).map { VolumeRamp.volumeAt(it * 100L) }
+        v.zipWithNext().forEach { (a, b) -> assertTrue(b > a); assertTrue(b - a < 0.003) }
+    }
+
+    @Test fun rampFollowsTheChosenLength() {
+        assertEquals(1.0, VolumeRamp.volumeAt(0, durationMs = 0), 0.0)
+        assertEquals(1.0, VolumeRamp.volumeAt(30_000, durationMs = 30_000), 1e-9)
+        assertEquals(VolumeRamp.volumeAt(20_000), VolumeRamp.volumeAt(60_000, durationMs = 180_000), 1e-9)
     }
 
     @Test fun vibrationTiming() {

@@ -2,6 +2,7 @@ package io.github.kebasaa.lunora.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.kebasaa.lunora.alarm.AlarmSound
 import io.github.kebasaa.lunora.core.alarm.AlarmType
 import io.github.kebasaa.lunora.core.alarm.BedtimeReminders
 import io.github.kebasaa.lunora.core.alarm.DayGoal
@@ -17,7 +18,8 @@ import java.util.UUID
 
 enum class MovementSourceSetting { MICROPHONE, ACCELEROMETER, HYBRID }
 enum class ClipRetention(val nights: Int?) { NEVER(0), ONE(1), TWENTY(20), HUNDRED(100), FOREVER(null) }
-enum class FadeIn { OFF, STANDARD, SLOW }
+/** Fade-in lengths. Stored by name, so the names stay as they are. */
+enum class FadeIn(val ms: Long) { OFF(0), SHORT(30_000), STANDARD(60_000), SLOW(180_000) }
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /** All user settings (09 §2), stored in SharedPreferences so receivers and services can read them synchronously. */
@@ -45,9 +47,11 @@ class Settings(context: Context) {
     var windowSeconds: Int
         get() = prefs.getInt("windowSeconds", 1800)
         set(v) = put { putInt("windowSeconds", v) }
+    /** Key of the alarm sound, see [AlarmSound]. */
     var alarmSound: String
-        get() = str("alarmSound", "builtin:0")
+        get() = str("alarmSound", AlarmSound.PHONE_DEFAULT)
         set(v) = put { putString("alarmSound", v) }
+    /** Title of a phone sound or an own file; null for the phone default and Lunora's tones. */
     var alarmSoundTitle: String?
         get() = prefs.getString("alarmSoundTitle", null)
         set(v) = put { putString("alarmSoundTitle", v) }
