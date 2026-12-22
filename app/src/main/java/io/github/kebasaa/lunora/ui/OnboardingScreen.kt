@@ -77,7 +77,9 @@ fun OnboardingScreen(onDone: () -> Unit) {
                     "Sound is analysed on the phone. Only short clips are kept, never the whole night. Without the microphone, Lunora is a normal alarm.")
                 Step.NOTIFICATIONS -> StepText("Notifications", "Used for the alarm, bedtime reminders and your weekly report.")
                 Step.ALARMS -> StepText("Ring on time", "Android needs your permission before Lunora can ring at an exact time.")
-                Step.BATTERY -> StepText("Stay awake for you", "Some phones stop apps at night to save power. Let Lunora run without that limit, and keep the phone plugged in overnight.")
+                Step.BATTERY -> StepText("Keep tracking overnight",
+                    "Some phones stop apps at night to save power, even while they track your sleep. Android will ask whether Lunora may run in the background, so that this doesn't happen.",
+                    "Lunora only tracks during a night you start, and stops when it ends. It doesn't keep running during the day.")
             }
             MainButton(when (step) {
                 Step.WELCOME -> "Continue"
