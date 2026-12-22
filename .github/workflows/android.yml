@@ -123,7 +123,7 @@ jobs:
           else
             src=$(ls app/build/outputs/apk/debug/*.apk | head -n1); kind="-debug"
           fi
-          apk="$RUNNER_TEMP/lunora-${TAG}${kind}.apk"
+          apk="$RUNNER_TEMP/Lunora-${TAG}${kind}.apk"
           cp "$src" "$apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$apk" --clobber
