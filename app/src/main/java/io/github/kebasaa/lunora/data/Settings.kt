@@ -51,7 +51,7 @@ class Settings(context: Context) {
         set(v) = put { putInt("windowSeconds", v) }
     /** Key of the alarm sound, see [AlarmSound]. */
     var alarmSound: String
-        get() = str("alarmSound", AlarmSound.PHONE_DEFAULT)
+        get() = str("alarmSound", AlarmSound.PHONE_DEFAULT).takeIf(AlarmSound::known) ?: AlarmSound.PHONE_DEFAULT
         set(v) = put { putString("alarmSound", v) }
     /** Title of a phone sound or an own file; null for the phone default and Lunora's tones. */
     var alarmSoundTitle: String?

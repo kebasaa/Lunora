@@ -1,8 +1,12 @@
 package io.github.kebasaa.lunora.core.sound
 
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -12,69 +16,115 @@ import kotlin.random.Random
 object Synth {
     const val RATE = 44_100
 
-    data class Preset(val key: String, val loud: Int)
+    /** Lunora's alarm tones. [key] is what the settings store. */
+    enum class Tone(val key: String) { FIRST_LIGHT("first_light"), DAYBREAK("daybreak") }
 
-    /** Built-in alarm sounds, gentle to loud. */
-    val ALARMS = listOf(
-        Preset("dawn_chime", 1), Preset("soft_bells", 1), Preset("music_box", 2), Preset("marimba", 2),
-        Preset("rising_tones", 3), Preset("birdsong", 2), Preset("classic_beep", 4), Preset("klaxon", 5),
+    /**
+     * One bar of 16 steps: a bass note, four chord notes and the melody as (step, note) pairs. Notes are MIDI numbers.
+     * [level] (0..2) is how full the bar sounds; only Daybreak uses it.
+     */
+    private class Bar(val bass: Int, val chord: IntArray, vararg val melody: Pair<Int, Int>, val level: Int = 0)
+
+    /** C major, about 67 beats a minute. */
+    private val FIRST_LIGHT = listOf(
+        Bar(48, intArrayOf(55, 60, 62, 64), 0 to 76, 6 to 79, 10 to 74),
+        Bar(47, intArrayOf(55, 59, 62, 67), 0 to 74, 8 to 71, 12 to 74),
+        Bar(45, intArrayOf(55, 60, 64, 67), 2 to 72, 6 to 76, 12 to 79),
+        Bar(41, intArrayOf(57, 60, 64, 67), 0 to 81, 6 to 79, 10 to 76),
+        Bar(40, intArrayOf(55, 60, 64, 67), 4 to 79, 8 to 76, 14 to 72),
+        Bar(41, intArrayOf(57, 60, 67, 69), 2 to 72, 6 to 74, 10 to 81),
+        Bar(50, intArrayOf(57, 60, 65, 69), 0 to 77, 6 to 76, 10 to 74, 14 to 72),
+        Bar(43, intArrayOf(55, 60, 62, 67), 0 to 74, 8 to 79, 12 to 71),
     )
 
-    private fun tone(out: FloatArray, at: Double, freq: Double, dur: Double, amp: Double, decay: Double, harmonics: DoubleArray = doubleArrayOf(1.0)) {
-        val s = (at * RATE).toInt()
-        val n = (dur * RATE).toInt()
-        for (i in 0 until n) {
-            val idx = s + i
-            if (idx >= out.size) break
-            val t = i.toDouble() / RATE
-            val env = (if (t < 0.005) t / 0.005 else 1.0) * exp(-t * decay)
-            var v = 0.0
-            for ((h, a) in harmonics.withIndex()) v += a * sin(2 * PI * freq * (h + 1) * t)
-            out[idx] += (amp * env * v).toFloat()
+    /** D major, 120 beats a minute. */
+    private val DAYBREAK = listOf(
+        Bar(50, intArrayOf(57, 62, 64, 66), 0 to 78, 6 to 76, 10 to 74, level = 0),
+        Bar(47, intArrayOf(57, 62, 66, 69), 0 to 74, 8 to 73, 12 to 69, level = 0),
+        Bar(43, intArrayOf(59, 62, 66, 69), 0 to 71, 4 to 74, 10 to 78, level = 1),
+        Bar(45, intArrayOf(57, 61, 64, 69), 0 to 76, 10 to 81, level = 1),
+        Bar(42, intArrayOf(57, 62, 66, 69), 0 to 78, 6 to 81, 12 to 78, level = 2),
+        Bar(40, intArrayOf(59, 62, 64, 67), 0 to 79, 6 to 78, 10 to 76, 14 to 74, level = 2),
+        Bar(43, intArrayOf(59, 62, 67, 69), 0 to 74, 4 to 76, 8 to 78, 12 to 83, level = 2),
+        Bar(45, intArrayOf(57, 61, 64, 67), 0 to 76, 8 to 73, level = 1),
+    )
+    private val RIPPLE = intArrayOf(0, 1, 2, 3, 2, 1, 3, 2) // order of the chord notes in Daybreak
+
+    /** An overtone of a note: multiple of its pitch, level, and how much faster it fades. */
+    private class Overtone(val multiple: Int, val level: Double, val faster: Double)
+    private val SOFT = listOf(Overtone(1, 1.0, 1.0), Overtone(2, 0.16, 1.6), Overtone(3, 0.03, 2.5), Overtone(4, 0.015, 3.5))
+    private val BELL = listOf(Overtone(1, 1.0, 1.0), Overtone(2, 0.35, 1.4), Overtone(3, 0.12, 2.0), Overtone(4, 0.06, 3.0))
+    private const val ATTACK = 530 // samples, 12 ms: soft, but still a clear start
+
+    /**
+     * Adds one ringing note, which swells for [attack] samples and rings [ring] times as long as usual. What rings past
+     * the end is added at the start, so the loop has no seam.
+     */
+    private fun note(out: FloatArray, at: Int, midi: Int, amp: Double, sound: List<Overtone> = SOFT, attack: Int = ATTACK, ring: Double = 1.0) {
+        val freq = 440 * 2.0.pow((midi - 69) / 12.0)
+        val fade = 1.6 * sqrt(freq / 262) / ring
+        for (o in sound) {
+            // A decaying sine by recursion: far cheaper than a sin() per sample, so the alarm isn't held up.
+            val w = 2 * PI * freq * o.multiple / RATE
+            val r = exp(-fade * o.faster / RATE)
+            val c = 2 * r * cos(w)
+            val r2 = r * r
+            var before = -sin(w) / r
+            var y = 0.0
+            val n = minOf(out.size, (RATE * (6.9 + ln(o.level)) / (fade * o.faster)).toInt()) // until 60 dB below the note
+            var k = at % out.size
+            for (i in 0 until n) {
+                val swell = if (i < attack) 0.5 - 0.5 * cos(PI * i / attack) else 1.0
+                out[k] += (amp * o.level * swell * y).toFloat()
+                if (++k == out.size) k = 0
+                val next = c * y - r2 * before
+                before = y
+                y = next
+            }
         }
     }
 
-    /** Render one loop of an alarm preset (a few seconds), peak-normalised to 0.9. */
-    fun alarm(index: Int): FloatArray {
-        val key = ALARMS[index.mod(ALARMS.size)].key
-        val out: FloatArray
-        when (key) {
-            "dawn_chime" -> { out = FloatArray(RATE * 4)
-                listOf(523.25, 659.25, 783.99, 1046.5).forEachIndexed { i, f -> tone(out, i * 0.45, f, 2.5, 0.3, 1.8, doubleArrayOf(1.0, 0.3, 0.1)) } }
-            "soft_bells" -> { out = FloatArray(RATE * 4)
-                listOf(880.0, 1318.5, 1174.7).forEachIndexed { i, f -> tone(out, i * 0.8, f, 3.0, 0.35, 1.2, doubleArrayOf(1.0, 0.0, 0.4, 0.0, 0.2)) } }
-            "music_box" -> { out = FloatArray(RATE * 4)
-                listOf(1046.5, 1318.5, 1568.0, 1318.5, 1174.7, 1568.0, 2093.0, 1568.0).forEachIndexed { i, f -> tone(out, i * 0.4, f, 1.2, 0.3, 4.0, doubleArrayOf(1.0, 0.2)) } }
-            "marimba" -> { out = FloatArray(RATE * 3)
-                listOf(392.0, 523.25, 659.25, 523.25, 783.99, 659.25).forEachIndexed { i, f -> tone(out, i * 0.3, f, 0.8, 0.5, 7.0, doubleArrayOf(1.0, 0.0, 0.0, 0.25)) } }
-            "rising_tones" -> { out = FloatArray(RATE * 3)
-                for (i in 0 until 8) tone(out, i * 0.3, 440.0 * Math.pow(2.0, i / 12.0 * 2), 0.22, 0.5, 3.0, doubleArrayOf(1.0, 0.5, 0.25)) }
-            "birdsong" -> { out = FloatArray(RATE * 3)
-                val r = Random(42)
-                for (c in 0 until 9) {
-                    val at = 0.15 + c * 0.28 + r.nextDouble(0.0, 0.05)
-                    val f0 = 2500 + r.nextDouble(0.0, 1500.0)
-                    val s = (at * RATE).toInt(); val n = (0.12 * RATE).toInt()
-                    var ph = 0.0
-                    for (i in 0 until n) {
-                        val t = i.toDouble() / n
-                        ph += 2 * PI * (f0 * (1 + 0.4 * sin(PI * t))) / RATE
-                        if (s + i < out.size) out[s + i] += (0.4 * sin(PI * t) * sin(ph)).toFloat()
-                    }
-                } }
-            "classic_beep" -> { out = FloatArray(RATE * 2)
-                for (i in 0 until 4) tone(out, i * 0.25, 2000.0, 0.12, 0.6, 0.0) }
-            else -> { out = FloatArray(RATE * 2)
-                for (i in 0 until 2) {
-                    val s = (i * 0.9 * RATE).toInt()
-                    for (k in 0 until (0.7 * RATE).toInt()) {
-                        val t = k.toDouble() / RATE
-                        val sq = if (sin(2 * PI * 520 * t) + sin(2 * PI * 780 * t) > 0) 0.5 else -0.5
-                        if (s + k < out.size) out[s + k] += sq.toFloat()
-                    }
-                } }
+    /** One seamless loop of [tone], about half a minute, peak 0.9. */
+    fun alarm(tone: Tone): FloatArray = normalise(when (tone) {
+        Tone.FIRST_LIGHT -> firstLight()
+        Tone.DAYBREAK -> daybreak()
+    }, 0.9f)
+
+    /** A calm melody over slow broken chords. */
+    private fun firstLight(): FloatArray {
+        val step = 9_800
+        val out = FloatArray(FIRST_LIGHT.size * 16 * step)
+        FIRST_LIGHT.forEachIndexed { i, bar ->
+            val start = i * 16 * step
+            note(out, start, bar.bass, 0.4)
+            note(out, start + 8 * step, bar.chord[0], 0.26)
+            intArrayOf(2, 4, 7, 11).forEachIndexed { j, at -> note(out, start + at * step, bar.chord[j], 0.34) }
+            note(out, start + 13 * step, bar.chord[2], 0.26)
+            for ((at, midi) in bar.melody) note(out, start + at * step, midi, 0.6)
         }
-        return normalise(out, 0.9f)
+        return out
+    }
+
+    /** Starts with a few soft notes, then a steady ripple, held chords and bells join in. */
+    private fun daybreak(): FloatArray {
+        val step = RATE / 4
+        val out = FloatArray(DAYBREAK.size * 16 * step)
+        DAYBREAK.forEachIndexed { i, bar ->
+            val start = i * 16 * step
+            note(out, start, bar.bass, 0.4)
+            note(out, start + 8 * step, bar.chord[0], 0.26)
+            val every = when (bar.level) { 0 -> 4; 1 -> 2; else -> 1 }
+            for (at in every until 16 step every) {
+                val midi = bar.chord[RIPPLE[at / every % RIPPLE.size]]
+                if (at % 2 == 0) note(out, start + at * step, midi, 0.3) else note(out, start + at * step, midi + 12, 0.2, BELL)
+            }
+            if (bar.level > 0) for (midi in bar.chord.drop(1)) note(out, start, midi, 0.13, attack = RATE, ring = 2.5)
+            for ((at, midi) in bar.melody) {
+                note(out, start + at * step, midi, 0.6)
+                if (bar.level == 2) note(out, start + at * step, midi + 12, 0.28, BELL)
+            }
+        }
+        return out
     }
 
     fun normalise(x: FloatArray, peak: Float): FloatArray {

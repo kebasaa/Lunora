@@ -20,16 +20,15 @@ import java.io.InputStream
 /**
  * Alarm sounds (05 §5.1). One place resolves and plays them, for the ringing alarm and for the preview.
  *
- * Keys: [PHONE_DEFAULT], `phone:<uri>` (a sound of the phone), `builtin:<n>` (a Lunora tone), [RANDOM] (any Lunora tone)
- * and `file:<path>` (the user's own file). Phone sounds are copied to device-protected storage, so they also ring after
- * a reboot, before the phone is unlocked.
+ * Keys: [PHONE_DEFAULT], `phone:<uri>` (a sound of the phone), `tone:<name>` (a tone Lunora generates) and
+ * `file:<path>` (the user's own file). Any other key, such as a tone of an earlier version, means [PHONE_DEFAULT].
+ * Phone sounds are copied to device-protected storage, so they also ring after a reboot, before the phone is unlocked.
  */
 object AlarmSound {
     const val PHONE_DEFAULT = "system:default"
-    const val RANDOM = "random"
     private const val PHONE = "phone:"
-    private const val BUILTIN = "builtin:"
     private const val FILE = "file:"
+    private const val TONE = "tone:"
 
     data class Item(val key: String, val title: String)
 
@@ -37,10 +36,14 @@ object AlarmSound {
     sealed interface Source {
         data class LocalFile(val file: File) : Source
         data class Content(val uri: Uri) : Source
-        data class Tone(val index: Int) : Source
+        data class Tone(val tone: Synth.Tone) : Source
     }
 
-    fun builtin(index: Int) = "$BUILTIN$index"
+    /** Whether [key] can still be chosen; Lunora's earlier tones can't. */
+    fun known(key: String) = key == PHONE_DEFAULT || toneOf(key) != null || key.startsWith(PHONE) || key.startsWith(FILE)
+
+    fun tone(t: Synth.Tone) = TONE + t.key
+    fun toneOf(key: String): Synth.Tone? = Synth.Tone.entries.firstOrNull { tone(it) == key }
     fun phone(uri: Uri) = "$PHONE$uri"
 
     private fun dir(c: Context) = File(c.createDeviceProtectedStorageContext().filesDir, "alarm")
@@ -55,8 +58,7 @@ object AlarmSound {
     fun sources(c: Context, key: String): List<Source> = buildList {
         val unlocked = DirectBoot.unlocked(c)
         when {
-            key == RANDOM -> add(Source.Tone(Synth.ALARMS.indices.random()))
-            key.startsWith(BUILTIN) -> add(Source.Tone(key.removePrefix(BUILTIN).toIntOrNull()?.takeIf { it in Synth.ALARMS.indices } ?: 0))
+            key.startsWith(TONE) -> toneOf(key)?.let { add(Source.Tone(it)) }
             key.startsWith(FILE) -> File(key.removePrefix(FILE)).takeIf { it.canRead() }?.let { add(Source.LocalFile(it)) }
             key.startsWith(PHONE) -> {
                 val uri = key.removePrefix(PHONE)
@@ -67,7 +69,7 @@ object AlarmSound {
         }
         if (unlocked) phoneDefaultUri(c)?.let { add(Source.Content(it)) }
         defaultCopy(c).takeIf { it.canRead() }?.let { add(Source.LocalFile(it)) }
-        add(Source.Tone(0))
+        add(Source.Tone(Synth.Tone.FIRST_LIGHT))
     }.distinct()
 
     private fun copies(c: Context) = DirectBoot.prefs(c, "alarm_copies")
@@ -155,7 +157,7 @@ class AlarmPlayer(private val c: Context) {
     private fun start(s: AlarmSound.Source) = when (s) {
         is AlarmSound.Source.LocalFile -> media { setDataSource(s.file.absolutePath) }
         is AlarmSound.Source.Content -> media { setDataSource(c, s.uri) }
-        is AlarmSound.Source.Tone -> tone(s.index)
+        is AlarmSound.Source.Tone -> tone(s.tone)
     }
 
     private fun media(source: MediaPlayer.() -> Unit) {
@@ -174,14 +176,15 @@ class AlarmPlayer(private val c: Context) {
         p.start()
     }
 
-    private fun tone(index: Int) {
-        val pcm = Synth.alarm(index)
+    private fun tone(tone: Synth.Tone) {
+        // 16-bit: half the memory of float, which a static track of this length could otherwise be refused.
+        val pcm = Synth.alarm(tone).let { f -> ShortArray(f.size) { (f[it] * Short.MAX_VALUE).toInt().toShort() } }
         val t = AudioTrack.Builder().setAudioAttributes(ATTRIBUTES)
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(Synth.RATE)
+            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Synth.RATE)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size * 4).build()
+            .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size * 2).build()
         track = t
-        check(t.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING) == pcm.size) { "tone not written" }
+        check(t.write(pcm, 0, pcm.size) == pcm.size) { "tone not written" }
         t.setLoopPoints(0, pcm.size, -1)
         t.setVolume(volume)
         t.play()

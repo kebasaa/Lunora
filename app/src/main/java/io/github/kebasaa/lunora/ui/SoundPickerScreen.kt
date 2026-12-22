@@ -43,21 +43,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun toneTitle(index: Int): String =
-    Synth.ALARMS[index].key.replace('_', ' ').replaceFirstChar { it.uppercase() }
-
 private const val DEFAULT_TITLE = "Phone default"
-private const val RANDOM_TITLE = "Surprise me"
+
+private fun toneTitle(t: Synth.Tone) = when (t) {
+    Synth.Tone.FIRST_LIGHT -> "First light"
+    Synth.Tone.DAYBREAK -> "Daybreak"
+}
 
 /** Name of the chosen alarm sound, for the rows that open the picker. */
 fun alarmSoundName(s: Settings): String {
     val key = s.alarmSound
-    return when {
-        key == AlarmSound.PHONE_DEFAULT -> DEFAULT_TITLE
-        key == AlarmSound.RANDOM -> RANDOM_TITLE
-        key.startsWith("builtin:") -> key.removePrefix("builtin:").toIntOrNull()?.takeIf { it in Synth.ALARMS.indices }?.let(::toneTitle) ?: toneTitle(0)
-        else -> s.alarmSoundTitle ?: "My file"
-    }
+    if (key == AlarmSound.PHONE_DEFAULT) return DEFAULT_TITLE
+    return AlarmSound.toneOf(key)?.let(::toneTitle) ?: s.alarmSoundTitle ?: "My file"
 }
 
 fun displayName(c: Context, uri: Uri): String? = runCatching {
@@ -110,11 +107,10 @@ fun SoundPickerScreen(onBack: () -> Unit) {
             items(alarms ?: emptyList(), key = { "a" + it.key }) { i -> SoundRow(i.title, selected == i.key, playing == i.key) { choose(i.key, i.title) } }
 
             item { GroupTitle("Lunora tones") }
-            items(Synth.ALARMS.indices.toList(), key = { "t$it" }) { i ->
-                val key = AlarmSound.builtin(i)
-                SoundRow(toneTitle(i), selected == key, playing == key) { choose(key, null) }
+            items(Synth.Tone.entries, key = { "t" + it.key }) { t ->
+                val key = AlarmSound.tone(t)
+                SoundRow(toneTitle(t), selected == key, playing == key) { choose(key, null) }
             }
-            item { SoundRow(RANDOM_TITLE, selected == AlarmSound.RANDOM, playing == AlarmSound.RANDOM, "A different Lunora tone each time") { choose(AlarmSound.RANDOM, null) } }
 
             item { GroupTitle("My file") }
             if (selected.startsWith("file:")) item {
