@@ -30,11 +30,13 @@ F-Droid can build it reproducibly.
         data/       Room entities/DAOs, repository, settings, export/import (zip + CSV)
         tracking/   TrackingService (foreground), audio + accelerometer capture, clip writer
         alarm/      AlarmScheduler, receivers (boot, time zone, time set, package replaced, keep-alive),
-                    AlarmRingActivity, AlarmRinger (tones, fade-in, vibration, gestures), bedtime reminders
+                    AlarmRingActivity, AlarmRinger (fade-in, vibration, gestures), AlarmSound (sounds and their
+                    copies), AlarmOnly (nights without tracking), bedtime reminders
         health/     Health Connect sync
         sleepaid/   sleep-aid playback service
-        ui/         Compose screens: sleep, night, journal + night detail + clips, statistics + weekly report,
-                    sleep aid, settings, onboarding
+        ui/         Compose screens: alarm (first tab), journal, trends + weekly report, night, sound picker, sleep
+                    sounds, onboarding. StartNight holds the checks between Start and the night, Components the
+                    shared parts, settings/ the profile tab and its pages, theme/ the colours and the drawn sky
 ```
 
 All decision logic (when to ring, what is asleep, which sound is a snore, every metric) lives in `:core` and is covered by
@@ -53,6 +55,11 @@ plain JUnit tests that run with `./gradlew test`. The app only feeds it samples 
   and the user is sent to the "Alarms & reminders" page.
 - Triggers are always computed from the stored **local wall-clock time and zone** (`LocalDate` + `LocalTime` →
   `ZonedDateTime` → instant), never by adding 24 h to an instant, so DST and zone changes are correct.
+
+### Nights without tracking
+`AlarmOnly` writes the same recovery record as a tracked night, with source `none`, and sets one alarm clock. Nothing runs
+overnight. When the alarm is due, `AlarmReceiver` starts `TrackingService`, which rings, snoozes and stops as usual but
+skips the microphone, the sensors, the watchdog and the database. Boot, update, clock and time-zone events re-arm it.
 
 ### Overnight foreground microphone service that survives Doze
 - `TrackingService` is started with `startForegroundService()` from the user's tap (the app is in the foreground, which
@@ -83,8 +90,9 @@ notification is posted; an update during a session also sets a session flag.
   **full-screen intent** to `AlarmRingActivity`, plus Snooze / Stop actions.
 - `AlarmRingActivity` calls `setShowWhenLocked(true)` and `setTurnScreenOn(true)` and is `showOnLockScreen`/
   `excludeFromRecents`. It asks `KeyguardManager.requestDismissKeyguard()` only when the user stops the alarm.
-- The sound is played by the app (`MediaPlayer` on `USAGE_ALARM`, transient audio focus, fade-in ramp), not by the
-  notification, so it keeps ringing if the full-screen intent is denied. On API 34+ `canUseFullScreenIntent()` is checked
+- The sound is played by the app on `USAGE_ALARM` with a fade-in ramp (`VolumeRamp`), not by the notification. The chosen
+  sound is copied to device-protected storage, so it also works before the first unlock. If it can't be played, the
+  phone's default alarm and then a generated tone take over. It doesn't use the notification's sound, so it keeps ringing if the full-screen intent is denied. On API 34+ `canUseFullScreenIntent()` is checked
   and the user is warned; the heads-up notification with actions is the fallback.
 
 ## Storage and backup

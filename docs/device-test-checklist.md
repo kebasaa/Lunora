@@ -14,10 +14,27 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 ```
 
 ## 1. First run and permissions
-- [ ] The setup screens ask for the microphone and notifications (API 33+). They offer the exact-alarm page (API 31–32) and battery-optimisation exemption. Each can be skipped.
-- [ ] Deny the microphone, then press Start: Lunora asks again once. If it's still denied, the night runs on the motion sensor, and the start screen shows the "microphone" warning.
+- [ ] The setup screens ask for the microphone and notifications (API 33+), offer the exact-alarm page (API 31–32) and, only if the microphone was allowed, the battery-optimisation exemption. Each can be skipped.
+- [ ] Deny the microphone: the alarm screen says nights are alarm only. Start doesn't ask again and sets a plain alarm. Turning on **Track sleep phases** asks again, and the switch stays off if it's refused.
+- [ ] The app opens on the alarm screen, also after it was closed on another tab.
+- [ ] Text is easy to read over the sky on every tab, in the system's light and dark theme.
 - [ ] API 34+: revoke "full-screen notifications" in system settings. The start screen warns, and **Fix** opens the right page.
 - [ ] API 31–32: revoke "Alarms & reminders". Starting a night with an alarm shows the explanation and does not start.
+
+## 1a. Alarm sound
+- [ ] The picker lists the phone's own alarms and ringtones. A tap plays a sound, another tap or leaving the page stops it.
+- [ ] Set an alarm 2 min ahead and lock the phone. It starts silent, rises without a jump, can be heard within about 10 s and is full after a minute.
+- [ ] Set the phone's alarm volume to zero: the alarm screen warns, and the alarm can still be heard.
+- [ ] Choose an own file, reboot, don't unlock: the alarm rings with that file.
+
+## 1b. Alarm only
+- [ ] Switch tracking off and press Start: no charging prompt, no microphone indicator, no Lunora notification. The alarm tab shows the set alarm. **Change** and **Cancel alarm** work, and so does cancelling from the tile.
+- [ ] It rings at the exact time, snoozes and stops. No mood question, and no night in the journal.
+- [ ] Reboot with the alarm set, without unlocking and with unlocking: it rings once.
+
+## 1c. Charging
+- [ ] With tracking on and unplugged, Start asks to plug in. Plugging in starts the night. **Alarm only** sets the plain alarm, **Track anyway** starts tracking.
+- [ ] Unplug during the night: tracking goes on. Below 20 % (`adb shell dumpsys battery set level 15`, `dumpsys battery unplug`) the night is saved within 10 min, a notice appears, and the alarm stays set. Afterwards: `dumpsys battery reset`.
 
 ## 2. A normal night (microphone)
 - [ ] Start with a smart alarm 30 min ahead and a 20 min window. The tracking notification shows and the night screen opens.
@@ -26,7 +43,7 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 - [ ] The alarm rings inside the window on movement, or at the deadline at the latest. With the screen locked, the alarm screen opens over the lock screen and turns the screen on.
 - [ ] Snooze from the alarm screen, from the notification button, and by picking the phone up. Each snoozes, and the alarm rings again on time.
 - [ ] **Throughout the window and the snooze, the microphone keeps recording.** Check that the night's graph has no gap after the window starts. *(This was the main Android 14 risk; the fix is in `TrackingService.deliver`.)*
-- [ ] Stop. The mood prompt shows if it's enabled. The night opens in the journal with quality, graph and clips.
+- [ ] Stop. The mood prompt shows if it's enabled. The night opens in the journal with a quality score, graph and clips.
 
 ## 3. Motion-only night
 - [ ] Switch to the motion sensor. Start, then put the phone face down on the mattress. The service type is **specialUse** (API 34+).
@@ -55,7 +72,7 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 - [ ] The weekly report notification arrives on Monday 10:00 when it's enabled.
 
 ## 8. Health Connect
-- [ ] Turn it on in settings. The permission screen opens. Its "privacy policy" link opens Lunora's privacy page.
+- [ ] Turn it on in Profile → Health Connect. Refusing the permission leaves the switch off. The permission screen opens. Its "privacy policy" link opens Lunora's privacy page.
 - [ ] After a night, the sleep session (with stages) appears in Health Connect. Steps show next to the night.
 - [ ] Erase all, with "also remove Health Connect entries" ticked: the entries go.
 

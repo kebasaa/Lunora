@@ -15,17 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,7 +65,6 @@ fun displayName(c: Context, uri: Uri): String? = runCatching {
 }.getOrNull()
 
 /** Alarm sounds: the phone's alarms and ringtones, Lunora's tones and the user's own file. A tap selects and plays. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SoundPickerScreen(onBack: () -> Unit) {
     val c = LocalContext.current
@@ -109,12 +103,8 @@ fun SoundPickerScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("Alarm sound") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } })
-        },
-    ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad)) {
+    Page("Alarm sound", onBack, scroll = false) {
+        LazyColumn(Modifier.fillMaxSize()) {
             item { GroupTitle("Phone alarms") }
             item { SoundRow(DEFAULT_TITLE, selected == AlarmSound.PHONE_DEFAULT, playing == AlarmSound.PHONE_DEFAULT) { choose(AlarmSound.PHONE_DEFAULT, null) } }
             items(alarms ?: emptyList(), key = { "a" + it.key }) { i -> SoundRow(i.title, selected == i.key, playing == i.key) { choose(i.key, i.title) } }

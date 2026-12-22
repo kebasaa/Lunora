@@ -8,14 +8,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -60,8 +61,9 @@ fun ProgrammesScreen(onBack: () -> Unit) {
         }
     }
 
-    BackHandler { if (moduleId != null) moduleId = null else if (open != null) open = null else onBack() }
-    Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+    val back: () -> Unit = { if (moduleId != null) moduleId = null else if (open != null) open = null else onBack() }
+    BackHandler(onBack = back)
+    Page(open?.second?.title ?: "Sleep programmes", back) {
         val o = open
         val m = moduleId
         when {
@@ -69,7 +71,6 @@ fun ProgrammesScreen(onBack: () -> Unit) {
             o != null -> {
                 val (l, p) = o
                 val progress = remember(refresh) { store.progress(l.pack.id, p.id) }
-                Text(p.title, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.headlineSmall)
                 if (p.description.isNotBlank()) Text(p.description, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
                 LinearProgressIndicator({ progress.fraction(p).toFloat() }, Modifier.fillMaxWidth().padding(20.dp))
                 p.modules.forEach { mod ->
@@ -77,7 +78,8 @@ fun ProgrammesScreen(onBack: () -> Unit) {
                     val done = mod.id in progress.completed
                     Section {
                         Row(Modifier.fillMaxWidth().clickable(enabled = unlocked) { moduleId = mod.id }, verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (done) "✓" else if (unlocked) "○" else "🔒", Modifier.padding(end = 12.dp))
+                            Icon(if (done) Icons.Filled.CheckCircle else if (unlocked) Icons.Filled.RadioButtonUnchecked else Icons.Filled.Lock,
+                                if (done) "Done" else if (unlocked) "Open" else "Finish the step before first", Modifier.padding(end = 12.dp), tint = MaterialTheme.colorScheme.tertiary)
                             Column(Modifier.weight(1f)) {
                                 Text(mod.title)
                                 mod.minutes?.let { Text("$it min", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -86,10 +88,8 @@ fun ProgrammesScreen(onBack: () -> Unit) {
                     }
                 }
                 TextButton(onClick = { store.save(l.pack.id, p.id, progress.reset()); refresh++ }, Modifier.padding(horizontal = 12.dp)) { Text("Start over") }
-                TextButton(onClick = { open = null }, Modifier.padding(horizontal = 12.dp)) { Text("Back") }
             }
             else -> {
-                Text("Sleep programmes", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.headlineMedium)
                 packs.forEach { l ->
                     l.pack.collections.forEach { col ->
                         Section(col.title) {
@@ -111,7 +111,6 @@ fun ProgrammesScreen(onBack: () -> Unit) {
                     SwitchRow("Unlock steps in order", inOrder) { inOrder = it; store.inOrder = it }
                     TextButton(onClick = { importer.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Add a programme pack (.zip)") }
                 }
-                TextButton(onClick = onBack, Modifier.padding(horizontal = 12.dp)) { Text("Back") }
             }
         }
     }
@@ -157,6 +156,5 @@ private fun ModuleView(store: ProgrammeStore, o: Pair<ProgrammeStore.Loaded, Pro
         }
         if (m.type == ModuleType.AUDIO || m.type == ModuleType.AUDIO_GROUP) OutlinedButton(onClick = { SleepAid.stop(c) }) { Text("Stop sound") }
         if (m.type != ModuleType.QUESTION) Button(onClick = { complete() }, Modifier.fillMaxWidth()) { Text("Done") }
-        TextButton(onClick = onDone) { Text("Back") }
     }
 }

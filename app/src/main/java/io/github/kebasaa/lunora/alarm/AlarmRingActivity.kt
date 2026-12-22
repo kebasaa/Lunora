@@ -5,16 +5,16 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.kebasaa.lunora.LunoraApp
@@ -36,7 +37,8 @@ import io.github.kebasaa.lunora.MainActivity
 import io.github.kebasaa.lunora.tracking.TrackingService
 import io.github.kebasaa.lunora.ui.fmtClock
 import io.github.kebasaa.lunora.ui.theme.LunoraTheme
-import io.github.kebasaa.lunora.ui.theme.Night
+import io.github.kebasaa.lunora.ui.theme.SKY_DIM
+import io.github.kebasaa.lunora.ui.theme.SkyBackground
 import kotlinx.coroutines.delay
 
 /** Ringing / snoozed screen over the lock screen (05 §5.2, 08 §4). */
@@ -47,6 +49,8 @@ class AlarmRingActivity : ComponentActivity() {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val app = application as LunoraApp
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
         setContent {
             LunoraTheme {
                 val live by app.tracking.live.collectAsState()
@@ -63,9 +67,9 @@ class AlarmRingActivity : ComponentActivity() {
                     lp.screenBrightness = if (snoozed) 0.3f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                     window.attributes = lp
                 }
-                Box(Modifier.fillMaxSize().background(Night), contentAlignment = Alignment.Center) {
-                    Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                        Text(fmtClock(this@AlarmRingActivity, now), fontSize = 80.sp)
+                SkyBackground(strength = if (snoozed) SKY_DIM else 1f) {
+                    Column(Modifier.align(Alignment.Center).systemBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Text(fmtClock(this@AlarmRingActivity, now), fontSize = 80.sp, fontWeight = FontWeight.Light)
                         if (mood) {
                             Text("How did you wake up?", style = MaterialTheme.typography.titleLarge)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

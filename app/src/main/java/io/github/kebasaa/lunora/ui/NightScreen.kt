@@ -22,12 +22,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,19 +37,20 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.kebasaa.lunora.LunoraApp
 import io.github.kebasaa.lunora.alarm.AlarmRingActivity
 import io.github.kebasaa.lunora.sleepaid.SleepAid
+import io.github.kebasaa.lunora.tracking.Power
 import io.github.kebasaa.lunora.tracking.TrackingService
 import io.github.kebasaa.lunora.tracking.TrackingState
-import io.github.kebasaa.lunora.ui.theme.Night
+import io.github.kebasaa.lunora.ui.theme.DeepNight
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
     val c = LocalContext.current
@@ -73,15 +72,24 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
         a?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { a?.setShowWhenLocked(false); a?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
+    val sound by SleepAid.now.collectAsState()
+    var power by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val level = Power.level(c)?.let { " · $it %" } ?: ""
+            power = (if (Power.plugged(c)) "Plugged in" else "Not plugged in") + level
+            delay(10_000)
+        }
+    }
     val dim = now - touched > 180_000
     val alpha by animateFloatAsState(if (dim) 0.08f else 1f, label = "dim")
 
     Box(
-        Modifier.fillMaxSize().background(Night).pointerInput(Unit) { detectTapGestures { touched = System.currentTimeMillis() } },
+        Modifier.fillMaxSize().background(DeepNight).pointerInput(Unit) { detectTapGestures { touched = System.currentTimeMillis() } },
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.alpha(alpha).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(fmtClock(c, now), fontSize = 72.sp, color = Color(0xFFC9D3E6))
+            Text(fmtClock(c, now), fontSize = 76.sp, fontWeight = FontWeight.Light, color = Color(0xFFC9D3E6))
             val a = live.alarm
             Text(
                 when {
@@ -96,7 +104,8 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
                 Text(if (live.micOk) "Listening · ${live.levelDb.toInt()} dB" else "The microphone is silent", color = Color(0xFF8C97AD))
                 LinearProgressIndicator({ (live.levelDb / 70f).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(0.6f))
             } else Text("Tracking motion", color = Color(0xFF8C97AD))
-            TextButton(onClick = onSleepAid) { Text(if (SleepAid.playing) "Sleep sound playing" else "Sleep sounds") }
+            Text(power, color = Color(0xFF8C97AD))
+            TextButton(onClick = onSleepAid) { Text(if (sound != null) "Sleep sound playing" else "Sleep sounds") }
             if (tip) Text(
                 if (live.source == "accelerometer") "Keep the phone face down on the mattress." else "Leave the phone face up near the bed, and keep Lunora open.",
                 color = Color(0xFF8C97AD), textAlign = TextAlign.Center,
@@ -175,17 +184,10 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
             }
         }
     }
-    if (change) {
-        val st = rememberTimePickerState(s.alarmMinutes / 60, s.alarmMinutes % 60, use24h(c))
-        AlertDialog(
-            onDismissRequest = { change = false },
-            confirmButton = { TextButton(onClick = {
-                s.alarmMinutes = st.hour * 60 + st.minute
-                TrackingService.reschedule(c, nextAlarmMs(s.alarmMinutes)); change = false
-            }) { Text("Set") } },
-            dismissButton = { TextButton(onClick = { change = false }) { Text("Cancel") } },
-            text = { TimePicker(st) },
-        )
+    if (change) TimeDialog(s.alarmMinutes, { change = false }) {
+        change = false
+        s.alarmMinutes = it
+        TrackingService.reschedule(c, nextAlarmMs(it))
     }
 }
 

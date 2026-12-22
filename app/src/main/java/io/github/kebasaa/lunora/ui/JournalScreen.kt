@@ -5,6 +5,33 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.audiofx.LoudnessEnhancer
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Hotel
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Sick
+import androidx.compose.material.icons.filled.Summarize
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,7 +47,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -28,14 +54,12 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,41 +91,97 @@ import io.github.kebasaa.lunora.core.metrics.Metrics
 import io.github.kebasaa.lunora.data.ClipEntity
 import io.github.kebasaa.lunora.data.SessionEntity
 import io.github.kebasaa.lunora.data.SessionNoteEntity
-import io.github.kebasaa.lunora.data.localStart
+import io.github.kebasaa.lunora.data.toRecord
 import io.github.kebasaa.lunora.tracking.ClipWriter
+import io.github.kebasaa.lunora.tracking.NightMode
 import io.github.kebasaa.lunora.ui.theme.Dawn
 import io.github.kebasaa.lunora.ui.theme.Moon
+import io.github.kebasaa.lunora.ui.theme.StageAwake
+import io.github.kebasaa.lunora.ui.theme.StageDeep
+import io.github.kebasaa.lunora.ui.theme.StageLight
+import io.github.kebasaa.lunora.ui.theme.StageRem
+import io.github.kebasaa.lunora.ui.theme.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
+private fun nightDate(s: SessionEntity) = s.toRecord().nightDate
+
+private fun dayTitle(d: LocalDate): String = when (d) {
+    LocalDate.now().minusDays(1) -> "Last night"
+    else -> d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+}
+
+/** The journal: a strip of nights, and below it the chosen one ([night], or the latest if null). */
 @Composable
-fun JournalScreen(modifier: Modifier, open: (String) -> Unit) {
+fun JournalScreen(modifier: Modifier, night: String?, onNight: (String?) -> Unit, open: (String) -> Unit) {
     val c = LocalContext.current
+    val s = LunoraApp.instance.settings
     val sessions by remember { LunoraApp.instance.db.sessions().observeStopped() }.collectAsState(null)
-    val list = sessions
-    LazyColumn(modifier) {
-        item {
-            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Journal", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-                TextButton(onClick = { open("report") }) { Text("Weekly report") }
+    val list = sessions ?: return
+    val shown = list.firstOrNull { it.id == night } ?: list.firstOrNull()
+    if (shown == null) {
+        var tracking by remember { mutableStateOf(NightMode.canTrack(c, s)) }
+        val enable = rememberEnableTracking { tracking = it }
+        Column(modifier) {
+            TabTitle("Journal")
+            Section {
+                Text(if (tracking) "Your nights appear here once you have tracked one. Press Start on the Alarm tab when you go to bed." else
+                    "Your nights appear here when sleep tracking is on. It is off now, so nights only have the alarm.")
+                if (!tracking) TextButton(onClick = enable) { Text("Turn on tracking") }
             }
         }
-        if (list != null && list.isEmpty()) item {
-            Section { Text("Your nights will appear here. Start your first night on the Sleep tab.") }
+        return
+    }
+    Column(modifier) {
+        val date = nightDate(shown)
+        TabTitle(dayTitle(date), date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))) {
+            IconButton(onClick = { open("report") }) { Icon(Icons.Filled.Summarize, "Weekly report") }
+            IconButton(onClick = { open("nights") }) { Icon(Icons.Filled.CalendarMonth, "All nights") }
         }
-        items(list ?: emptyList(), key = { it.id }) { s ->
-            Section(modifier = Modifier.clickable { open("night:${s.id}") }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        // Newest on the right, where it starts.
+        LazyRow(Modifier.fillMaxWidth(), reverseLayout = true, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(list, key = { it.id }) { n ->
+                val on = n.id == shown.id
+                val d = nightDate(n)
+                Column(
+                    Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .clickable { onNight(n.id) }.padding(horizontal = 5.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    QualityRing(n.sleepQuality, 38) { Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), fontSize = 13.sp) }
+                    Text(d.dayOfMonth.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        key(shown.id) { NightDetails(shown, onDeleted = { onNight(null) }) }
+    }
+}
+
+/** All nights as a list. */
+@Composable
+fun NightsScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
+    val c = LocalContext.current
+    val sessions by remember { LunoraApp.instance.db.sessions().observeStopped() }.collectAsState(emptyList())
+    Page("All nights", onBack, scroll = false) {
+        LazyColumn {
+            items(sessions, key = { it.id }) { s ->
+                Row(Modifier.fillMaxWidth().clickable { onPick(s.id) }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(s.localStart().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)), style = MaterialTheme.typography.titleMedium)
+                        Text(nightDate(s).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
                         Text("${fmtClock(c, s.startMs, s.timeZone)} – ${s.endMs?.let { fmtClock(c, it, s.timeZone) } ?: ""} · asleep ${fmtDuration(s.timeAsleep)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    QualityRing(s.sleepQuality, 56)
+                    QualityRing(s.sleepQuality, 48) { Text(s.sleepQuality?.let { "${Math.round(it * 100)}" } ?: "–", fontSize = 14.sp) }
                 }
             }
         }
@@ -109,103 +189,122 @@ fun JournalScreen(modifier: Modifier, open: (String) -> Unit) {
 }
 
 @Composable
-fun QualityRing(q: Float?, sizeDp: Int) {
-    Canvas(Modifier.size(sizeDp.dp).semantics { contentDescription = "Sleep quality ${pct(q)}" }) {
-        val stroke = size.minDimension * 0.1f
-        drawArc(Color(0xFF283149), 0f, 360f, false, style = Stroke(stroke))
-        if (q != null) drawArc(Dawn, -90f, 360f * q, false, style = Stroke(stroke))
+fun QualityRing(q: Float?, sizeDp: Int, inside: @Composable () -> Unit) {
+    Box(contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(sizeDp.dp).semantics { contentDescription = "Sleep quality ${pct(q)}" }) {
+            val w = size.minDimension * 0.09f
+            val o = Offset(w / 2, w / 2)
+            val arc = Size(size.width - w, size.height - w)
+            drawArc(Track, 0f, 360f, false, o, arc, style = Stroke(w))
+            if (q != null) drawArc(Dawn, -90f, 360f * q, false, o, arc, style = Stroke(w, cap = StrokeCap.Round))
+        }
+        inside()
     }
-    Text(pct(q), Modifier.padding(start = 6.dp), fontSize = (sizeDp / 4).sp)
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NightDetailScreen(id: String, onBack: () -> Unit, open: (String) -> Unit) {
+private fun NightDetails(s: SessionEntity, onDeleted: () -> Unit) {
     val c = LocalContext.current
     val app = LunoraApp.instance
     val scope = rememberCoroutineScope()
-    val session by remember(id) { app.db.sessions().observe(id) }.collectAsState(null)
+    val id = s.id
     var segments by remember { mutableStateOf<List<Segment>>(emptyList()) }
     var movements by remember { mutableStateOf<List<Movement>>(emptyList()) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var editNotes by remember { mutableStateOf(false) }
-    var reload by remember { mutableStateOf(0) }
-    LaunchedEffect(id, reload) {
+    val clips by remember { app.db.clips().observeForSession(id) }.collectAsState(emptyList())
+    val notes by remember { app.db.notes().observeAll() }.collectAsState(emptyList())
+    val chosen by remember { app.db.notes().observeNoteIds(id) }.collectAsState(emptyList())
+    // The night is analysed in the background, after it ended and after "Re-analyse".
+    LaunchedEffect(s.updatedMs, s.timeAsleep, s.sleepQuality) {
         withContext(Dispatchers.IO) {
             segments = app.db.sessions().segments(id).map { Segment(it.startMs, it.endMs, Stage.valueOf(it.stage)) }
             movements = app.db.sessions().events(id, listOf("movement", "movementDelayed")).map { Movement(it.timeMs, (it.value ?: 0f).toDouble(), it.type == "movementDelayed") }
         }
     }
-    val s = session ?: return
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        TopAppBar(
-            title = { Text(s.localStart().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            actions = {
-                TextButton(onClick = { menu = true }) { Text("More") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Re-analyse") }, onClick = { menu = false; scope.launch(Dispatchers.IO) { app.repo.analyze(id); reload++ } })
-                    DropdownMenuItem({ Text("Edit notes") }, onClick = { menu = false; editNotes = true })
-                    DropdownMenuItem({ Text("Delete night") }, onClick = { menu = false; confirmDelete = true })
-                }
-            },
-        )
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(reload) {
+        if (reload > 0) withContext(Dispatchers.IO) {
+            app.repo.analyze(id)
+            segments = app.db.sessions().segments(id).map { Segment(it.startMs, it.endMs, Stage.valueOf(it.stage)) }
+        }
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 24.dp)) {
         Section {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                QualityRing(s.sleepQuality, 96)
-                Column(Modifier.padding(start = 16.dp)) {
-                    Text("Sleep quality", style = MaterialTheme.typography.titleMedium)
-                    Text(explainQuality(s), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                QualityRing(s.sleepQuality, 104) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(pct(s.sleepQuality), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Quality", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Column(Modifier.weight(1f).padding(start = 20.dp)) {
+                    Text(fmtDuration(s.timeInBed), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text("In bed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(fmtDuration(s.timeAsleep), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text("Asleep", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Column(Modifier.align(Alignment.Top)) {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text("Re-analyse") }, onClick = { menu = false; reload++ })
+                        DropdownMenuItem({ Text("Edit notes") }, onClick = { menu = false; editNotes = true })
+                        DropdownMenuItem({ Text("Delete night") }, onClick = { menu = false; confirmDelete = true })
+                    }
                 }
             }
-        }
-        Section(if (segments.any { it.stage in setOf(Stage.REM, Stage.DEEP, Stage.LIGHT) }) "Sleep stages (estimate)" else "Night") {
-            NightGraph(s, segments, movements)
-        }
-        Section("Summary") {
-            KeyValue("Went to bed", fmtClock(c, s.startMs, s.timeZone))
-            KeyValue("Woke up", s.endMs?.let { fmtClock(c, it, s.timeZone) } ?: "–")
-            KeyValue("Time in bed", fmtDuration(s.timeInBed))
-            KeyValue("Time asleep", fmtDuration(s.timeAsleep))
-            KeyValue("Fell asleep after", fmtDuration(s.latency))
-            KeyValue("Efficiency", pct(s.efficiency))
-            KeyValue("Awakenings", s.awakenings?.toString() ?: "–")
-            KeyValue("Regularity", if (s.consistencyState == "ok") pct(s.consistency) else "needs 2 nights in a row")
-            s.mood?.let { KeyValue("Wake-up mood", mapOf("good" to "Rested", "neutral" to "Okay", "bad" to "Groggy")[it] ?: it) }
-            MoodEditor(s)
-            s.steps?.let { KeyValue("Steps before bed", it.toString()) }
-            s.firedReason?.let { KeyValue("Woken by", if (it == "DEADLINE" || it == "SNOOZE_END") "end of window" else "light-sleep movement") }
+            Text(explainQuality(s), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (s.alarmFailed) Text("The alarm did not ring this night.", color = MaterialTheme.colorScheme.error)
         }
-        if (s.snoreDetection) Section("Sounds and breathing") {
-            KeyValue("Snoring", fmtDuration(s.snoreTime))
-            val h = s.timeInBed / 3600.0
+        val staged = segments.any { it.stage in setOf(Stage.REM, Stage.DEEP, Stage.LIGHT) }
+        if (segments.isNotEmpty() || movements.isNotEmpty()) Section(if (staged) "Sleep stages (estimate)" else "Night") { NightGraph(s, segments, movements, clips) }
+        Section {
+            StatGrid(listOfNotNull(
+                Stat(Icons.Filled.Bedtime, "Went to bed", fmtClock(c, s.startMs, s.timeZone)),
+                Stat(Icons.Filled.Alarm, "Woke up", s.endMs?.let { fmtClock(c, it, s.timeZone) } ?: "–"),
+                Stat(Icons.Filled.HourglassEmpty, "Asleep after", fmtDuration(s.latency)),
+                Stat(Icons.Filled.Hotel, "Efficiency", pct(s.efficiency)),
+                Stat(Icons.Filled.BarChart, "Regularity", if (s.consistencyState == "ok") pct(s.consistency) else "Needs 2 nights"),
+                Stat(Icons.Filled.Visibility, "Awakenings", s.awakenings?.toString() ?: "–"),
+                if (s.snoreDetection) Stat(Icons.Filled.GraphicEq, "Snoring", fmtDuration(s.snoreTime)) else null,
+                if (s.snoreDetection) Stat(Icons.Filled.Sick, "Coughs per hour", s.coughCount?.let { "%.1f".format(Metrics.coughsPerHour(it, s.timeInBed)) } ?: "–") else null,
+                s.steps?.let { Stat(Icons.AutoMirrored.Filled.DirectionsWalk, "Steps before bed", it.toString()) },
+                s.firedReason?.let { Stat(Icons.Filled.NotificationsActive, "Woken by", if (it == "DEADLINE" || it == "SNOOZE_END") "Set time" else "Light sleep") },
+            ))
+        }
+        Section("How you woke up") { MoodEditor(s) }
+        Section("Notes") {
+            if (chosen.isNotEmpty()) Text(notes.filter { it.id in chosen }.joinToString { noteName(it.name, it.builtinKey) })
+            TextButton(onClick = { editNotes = true }) { Text(if (chosen.isEmpty()) "Add notes" else "Edit notes") }
+        }
+        ClipsSection(s, clips)
+        if (s.snoreDetection && (s.snoreEpisodes != null || s.breathingMedianBpm != null)) Section("Breathing") {
+            KeyValue("Breathing rate", s.breathingMedianBpm?.let { "%.1f /min".format(it) } ?: "–")
             s.snoreEpisodes?.let { e ->
+                val h = s.timeInBed / 3600.0
                 val rate = if (h > 0) e / h else 0.0
                 KeyValue("Snore episodes per hour", "%.1f · %s".format(rate, listOf("low", "elevated", "high", "very high")[Metrics.breathingDisruptionBand(rate)]))
                 Text("An indicator from sounds, not a medical diagnosis.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            KeyValue("Coughs per hour", s.coughCount?.let { "%.1f".format(Metrics.coughsPerHour(it, s.timeInBed)) } ?: "–")
-            KeyValue("Breathing rate", s.breathingMedianBpm?.let { "%.1f /min".format(it) } ?: "–")
-            KeyValue("Bedroom noise", s.noiseMedianDb?.let { "%.0f dB · %s".format(it, listOf("quiet", "moderate", "loud", "very loud").getOrElse(Metrics.noiseBand(it.toDouble())) { "–" }) } ?: "–")
         }
-        s.lightMedianLux?.let { Section("Light") { KeyValue("Bedroom light", "%.1f lx".format(it)) } }
+        val noise = s.noiseMedianDb?.takeIf { s.snoreDetection }
+        if (noise != null || s.lightMedianLux != null) Section("Your bedroom") {
+            noise?.let { KeyValue("Noise", "%.0f dB · %s".format(it, listOf("quiet", "moderate", "loud", "very loud").getOrElse(Metrics.noiseBand(it.toDouble())) { "–" })) }
+            s.lightMedianLux?.let { KeyValue("Light", "%.1f lx".format(it)) }
+        }
         GoalCard(s)
-        ClipsSection(s)
-        Text(" ", Modifier.height(24.dp))
     }
 
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete this night?") },
         text = { Text("Its data and sound clips will be removed. This can't be undone.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch(Dispatchers.IO) { app.repo.deleteSession(id) }; onBack() }) { Text("Delete") } },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; app.appScope.launch(Dispatchers.IO) { app.repo.deleteSession(id) }; onDeleted() }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )
     if (editNotes) {
-        val notes by remember { app.db.notes().observeAll() }.collectAsState(emptyList())
-        val chosen by remember(id) { app.db.notes().observeNoteIds(id) }.collectAsState(emptyList())
         AlertDialog(
             onDismissRequest = { editNotes = false },
             title = { Text("Notes for this night") },
@@ -264,59 +363,117 @@ private fun GoalCard(s: SessionEntity) {
     }
 }
 
+private val STAGES = listOf(Stage.AWAKE to "Awake", Stage.REM to "REM", Stage.LIGHT to "Light", Stage.DEEP to "Deep", Stage.ASLEEP to "Asleep")
+
+private fun stageColor(s: Stage) = when (s) {
+    Stage.AWAKE -> StageAwake
+    Stage.REM -> StageRem
+    Stage.DEEP -> StageDeep
+    else -> StageLight
+}
+
+/** The night as a curve with an hour scale. Dots are sound clips; a tap shows the time and the stage there. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NightGraph(s: SessionEntity, segments: List<Segment>, movements: List<Movement>) {
+private fun NightGraph(s: SessionEntity, segments: List<Segment>, movements: List<Movement>, clips: List<ClipEntity>) {
+    val c = LocalContext.current
     val end = s.endMs ?: return
+    val dur = (end - s.startMs).toFloat()
+    if (dur <= 0) return
     val staged = segments.any { it.stage == Stage.REM || it.stage == Stage.DEEP || it.stage == Stage.LIGHT }
     val curve: DoubleArray? = remember(segments, movements) {
         if (staged) StageGraph.curve(segments, movements, s.startMs, end).map { it / 3.0 }.toDoubleArray()
         else LegacyTimeline.wavyCurve(movements, s.startMs, end)?.second
     }
     val summary = segments.groupBy { it.stage }.mapValues { (_, v) -> v.sumOf { it.durationMs } / 60_000 }
-    Canvas(Modifier.fillMaxWidth().height(160.dp).semantics {
+    val paint = rememberLabelPaint()
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val surface = MaterialTheme.colorScheme.surface
+    var picked by remember { mutableStateOf<Float?>(null) }
+    val hours = remember(s.startMs, end) {
+        // Full hours, thinned out so that the labels never touch.
+        val zone = ZoneId.of(s.timeZone)
+        var t = Instant.ofEpochMilli(s.startMs).atZone(zone).truncatedTo(ChronoUnit.HOURS).plusHours(1)
+        val all = buildList { while (t.toInstant().toEpochMilli() < end && size < 48) { add(t.toInstant().toEpochMilli() to t.hour); t = t.plusHours(1) } }
+        val every = (all.size + 6) / 7
+        all.filterIndexed { i, _ -> i % every.coerceAtLeast(1) == 0 }
+    }
+    val h24 = use24h(c)
+    Text(
+        picked?.let { p ->
+            val at = s.startMs + (p * dur).toLong()
+            val stage = segments.firstOrNull { at >= it.startMs && at < it.endMs }?.stage
+            fmtClock(c, at, s.timeZone) + (stage?.let { st -> " · " + STAGES.first { it.first == st }.second } ?: "")
+        } ?: "Tap the curve for a time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Canvas(Modifier.fillMaxWidth().height(190.dp).semantics {
         contentDescription = summary.entries.joinToString { "${it.key.name.lowercase()} ${it.value} minutes" }
+    }.pointerInput(s.id, staged) {
+        detectTapGestures { o ->
+            val left = if (staged) 48.dp.toPx() else 0f
+            picked = ((o.x - left) / (size.width - left)).coerceIn(0f, 0.9999f)
+        }
     }) {
-        // Asleep/awake band at the bottom.
-        val dur = (end - s.startMs).toFloat()
+        val left = if (staged) 48.dp.toPx() else 0f
+        val top = 8.dp.toPx()
+        val bottom = size.height - 38.dp.toPx()
+        val w = size.width - left
+        fun x(ms: Long) = left + (ms - s.startMs) / dur * w
+        fun y(v: Double) = bottom - (bottom - top) * v.toFloat().coerceIn(0f, 1f)
+        if (staged) listOf("Awake" to 1.0, "REM" to 2 / 3.0, "Light" to 1 / 3.0, "Deep" to 0.0).forEach { (t, v) ->
+            drawLine(grid, Offset(left, y(v)), Offset(size.width, y(v)), 1f)
+            label(t, 0f, y(v) + paint.textSize / 3, paint)
+        } else drawLine(grid, Offset(left, bottom), Offset(size.width, bottom), 1f)
+        for ((ms, hour) in hours) label(if (h24) "%02d".format(hour) else "${(hour + 11) % 12 + 1}${if (hour < 12) "a" else "p"}", x(ms), size.height - 2f, paint, android.graphics.Paint.Align.CENTER)
+        // What the curve says, as a band: colour plus the names in the summary below.
+        val bandY = bottom + 8.dp.toPx()
+        val bandH = 8.dp.toPx()
         for (seg in segments) {
-            val x0 = (seg.startMs - s.startMs) / dur * size.width
-            val x1 = (seg.endMs - s.startMs) / dur * size.width
-            val col = when (seg.stage) {
-                Stage.AWAKE -> Dawn.copy(alpha = 0.5f); Stage.REM -> Color(0xFF8F7AE6); Stage.DEEP -> Color(0xFF2E4A9E)
-                else -> Moon.copy(alpha = 0.6f)
+            val x0 = x(seg.startMs)
+            drawRect(stageColor(seg.stage), Offset(x0, bandY), Size((x(seg.endMs) - x0).coerceAtLeast(1f), bandH))
+        }
+        val cv = curve
+        if (cv != null && cv.size > 1) {
+            val p = Path()
+            cv.forEachIndexed { i, v ->
+                val px = left + i / (cv.size - 1f) * w
+                if (i == 0) p.moveTo(px, y(v)) else p.lineTo(px, y(v))
             }
-            drawRect(col, Offset(x0, size.height - 10f), androidx.compose.ui.geometry.Size(x1 - x0, 10f))
+            val area = Path().apply { addPath(p); lineTo(left + w, bottom); lineTo(left, bottom); close() }
+            drawPath(area, StageRem.copy(alpha = 0.10f))
+            drawPath(p, StageRem, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            for (clip in clips) {
+                val f = (clip.startMs - s.startMs) / dur
+                if (f !in 0f..1f) continue
+                val at = Offset(left + f * w, y(cv[(f * (cv.size - 1)).toInt()]))
+                drawCircle(surface, 6.dp.toPx(), at)
+                drawCircle(Dawn, 4.dp.toPx(), at)
+            }
         }
-        val cv = curve ?: return@Canvas
-        if (cv.size < 2) return@Canvas
-        val p = Path()
-        cv.forEachIndexed { i, v ->
-            val x = i / (cv.size - 1f) * size.width
-            val y = (size.height - 16f) * (1f - v.toFloat().coerceIn(0f, 1f))
-            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
-        }
-        drawPath(p, Moon, style = Stroke(3f))
+        picked?.let { drawLine(Color.White.copy(alpha = 0.6f), Offset(left + it * w, top), Offset(left + it * w, bandY + bandH), 1.dp.toPx()) }
     }
-    Text(if (staged) "Top: awake · then REM, light and deep sleep (an estimate from sound and movement)." else "Higher means more restless.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (summary.isNotEmpty()) FlowRowSummary(summary)
+    if (!staged) Text("Higher means more restless.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        STAGES.forEach { (st, name) ->
+            val min = summary[st] ?: return@forEach
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.padding(end = 6.dp).size(10.dp).clip(RoundedCornerShape(3.dp)).background(stageColor(st)))
+                Text("$name ${fmtDuration((min * 60).toInt())}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (clips.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.padding(end = 6.dp).size(8.dp).clip(CircleShape).background(Dawn))
+            Text("Sound clip", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FlowRowSummary(m: Map<Stage, Long>) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        m.forEach { (k, v) -> Text("${mapOf(Stage.AWAKE to "Awake", Stage.REM to "REM", Stage.LIGHT to "Light", Stage.DEEP to "Deep", Stage.ASLEEP to "Asleep")[k]} ${v / 60} h ${v % 60} m") }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ClipsSection(s: SessionEntity) {
+private fun ClipsSection(s: SessionEntity, clips: List<ClipEntity>) {
     val c = LocalContext.current
     val app = LunoraApp.instance
     val scope = rememberCoroutineScope()
-    val clips by remember(s.id) { app.db.clips().observeForSession(s.id) }.collectAsState(emptyList())
     var filter by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<ClipEntity?>(null) }
@@ -342,7 +499,7 @@ private fun ClipsSection(s: SessionEntity) {
         }.onFailure { mp.release() }
     }
 
-    Section("Sound clips") {
+    Section("Sounds") {
         when {
             s.movementSource == "accelerometer" -> Text("This night was tracked with motion only, so no sounds were recorded.")
             !s.snoreDetection -> Text("Sound detection was off for this night.")
@@ -350,7 +507,7 @@ private fun ClipsSection(s: SessionEntity) {
             else -> {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(filter == null, { filter = null }, label = { Text("All") })
-                    clips.map { it.cls }.distinct().forEach { k -> FilterChip(filter == k, { filter = k }, label = { Text(CLASS_NAMES[k] ?: k) }) }
+                    clips.groupingBy { it.cls }.eachCount().forEach { (k, n) -> FilterChip(filter == k, { filter = k }, label = { Text("${CLASS_NAMES[k] ?: k} $n") }) }
                 }
                 clips.filter { filter == null || it.cls == filter }.forEach { clip ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -422,7 +579,7 @@ private fun Waveform(bytes: ByteArray) {
         val w = size.width / bytes.size
         bytes.forEachIndexed { i, b ->
             val h = (b.toInt() / 127f) * size.height
-            drawRect(Moon.copy(alpha = 0.7f), Offset(i * w, (size.height - h) / 2), androidx.compose.ui.geometry.Size(w * 0.7f, h.coerceAtLeast(1f)))
+            drawRect(Moon.copy(alpha = 0.7f), Offset(i * w, (size.height - h) / 2), Size(w * 0.7f, h.coerceAtLeast(1f)))
         }
     }
 }

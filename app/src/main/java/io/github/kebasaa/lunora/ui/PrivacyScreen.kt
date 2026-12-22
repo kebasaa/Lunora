@@ -1,30 +1,16 @@
 package io.github.kebasaa.lunora.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 
 /** Privacy policy. Health Connect opens it from its permission screens (07 §4). */
 @Composable
 fun PrivacyScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
-        Text("Privacy", style = MaterialTheme.typography.headlineMedium)
-        PRIVACY.forEach { (h, t) ->
-            Text(h, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium)
-            Text(t, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
-        }
-        TextButton(onClick = onBack, Modifier.padding(top = 16.dp)) { Text("Close") }
+    Page("Privacy", onBack) {
+        PRIVACY.forEach { (h, t) -> Section(h) { Text(t, style = MaterialTheme.typography.bodyMedium) } }
     }
 }
 
@@ -44,5 +30,5 @@ private val PRIVACY = listOf(
     "Backups and export" to
         "Android's own backup may include the database and settings, never audio. Data leaves the phone only when you export or share it yourself.",
     "Deleting your data" to
-        "Settings → Your data lets you erase single nights, all audio, or everything. Uninstalling Lunora removes all of its data from the phone.",
+        "Profile → Your data lets you erase single nights, all audio, or everything. Uninstalling Lunora removes all of its data from the phone.",
 )
