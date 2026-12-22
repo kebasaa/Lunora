@@ -36,6 +36,7 @@ import io.github.kebasaa.lunora.tracking.TrackingService
 import io.github.kebasaa.lunora.ui.BigClock
 import io.github.kebasaa.lunora.ui.GlassButton
 import io.github.kebasaa.lunora.ui.MainButton
+import io.github.kebasaa.lunora.ui.SwipeUp
 import io.github.kebasaa.lunora.ui.fmtClock
 import io.github.kebasaa.lunora.ui.theme.LunoraTheme
 import io.github.kebasaa.lunora.ui.theme.SKY_DIM
@@ -94,14 +95,14 @@ class AlarmRingActivity : ComponentActivity() {
                             }
                             TextButton(onClick = { stop(null) }, Modifier.padding(top = 10.dp)) { Text("Skip") }
                         } else {
-                            MainButton("I'm up", height = 76.dp) {
+                            val canSnooze = a != null && a.canSnooze && a.strategy().canSnooze(now) && !snoozed
+                            if (canSnooze) MainButton("Snooze", height = 76.dp) {
+                                TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_SNOOZE, fromUi = true)
+                            }
+                            SwipeUp("Swipe up to stop the alarm", "Let go to stop the alarm", Modifier.padding(top = 10.dp)) {
                                 val valid = l != null && !l.alarmOnly && (System.currentTimeMillis() - l.startMs >= 15 * 60_000 || app.settings.keepShortSessions)
                                 if (app.settings.moodPrompt && valid) { mood = true; TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_STOP_SOUND, fromUi = true) }
                                 else stop(null)
-                            }
-                            val canSnooze = a != null && a.canSnooze && a.strategy().canSnooze(now) && !snoozed
-                            if (canSnooze) GlassButton("Snooze", Modifier.padding(top = 14.dp).fillMaxWidth(), height = 64.dp) {
-                                TrackingService.send(this@AlarmRingActivity, TrackingService.ACTION_SNOOZE, fromUi = true)
                             }
                         }
                     }

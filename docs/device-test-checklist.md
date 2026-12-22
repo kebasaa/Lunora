@@ -40,6 +40,9 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 ## 2. A normal night (microphone)
 - [ ] Start with a smart alarm 30 min ahead and a 20 min window. The tracking notification shows and the night screen opens.
 - [ ] `dumpsys activity services` shows TrackingService in the foreground with type **microphone**.
+- [ ] The bars on the night screen move when you speak or tap the table, and the dB value changes, within a second or two of Start.
+- [ ] A short swipe up springs back; a long one ends the night. A tap does nothing. The same on the alarm screen.
+- [ ] The screen turns off by itself. Turned on again while locked, it shows the night, and swiping up ends it without unlocking.
 - [ ] Turn the screen off for 25 min. Snoring or talking near the phone shows up in the night's sounds afterwards.
 - [ ] The alarm rings inside the window on movement, or at the deadline at the latest. With the screen locked, the alarm screen opens over the lock screen and turns the screen on.
 - [ ] Snooze from the alarm screen, from the notification button, and by picking the phone up. Each snoozes, and the alarm rings again on time.

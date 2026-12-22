@@ -1,12 +1,10 @@
 package io.github.kebasaa.lunora.ui
 
 import android.app.Activity
-import android.view.WindowManager
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -14,11 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,27 +22,35 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.kebasaa.lunora.LunoraApp
 import io.github.kebasaa.lunora.alarm.AlarmRingActivity
 import io.github.kebasaa.lunora.sleepaid.SleepAid
 import io.github.kebasaa.lunora.tracking.Power
 import io.github.kebasaa.lunora.tracking.TrackingService
 import io.github.kebasaa.lunora.tracking.TrackingState
+import io.github.kebasaa.lunora.ui.theme.Dawn
 import io.github.kebasaa.lunora.ui.theme.DeepNight
+import io.github.kebasaa.lunora.ui.theme.Moon
+import io.github.kebasaa.lunora.ui.theme.StageRem
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
@@ -58,17 +61,18 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
     var tip by remember { mutableStateOf(false) }
     var battery by remember { mutableStateOf(s.lowBatteryWarning && batteryLow(c)) }
     var change by remember { mutableStateOf(false) }
-    var hold by remember { mutableFloatStateOf(0f) }
+    var ending by remember { mutableStateOf(false) }
+    LaunchedEffect(ending) { if (ending) { delay(20_000); ending = false } }
     LaunchedEffect(Unit) { delay(3_000); tip = s.placementTips; delay(6_000); tip = false }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
     LaunchedEffect(live.ringing, live.snoozed) {
         if (live.ringing || live.snoozed) c.startActivity(android.content.Intent(c, AlarmRingActivity::class.java))
     }
+    // The screen may turn off: the service keeps recording. Turned on again, it shows the night without unlocking.
     DisposableEffect(Unit) {
         val a = c as? Activity
         a?.setShowWhenLocked(true)
-        a?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { a?.setShowWhenLocked(false); a?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        onDispose { a?.setShowWhenLocked(false) }
     }
     val sound by SleepAid.now.collectAsState()
     var power by remember { mutableStateOf("") }
@@ -86,8 +90,13 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
         Modifier.fillMaxSize().background(DeepNight).pointerInput(Unit) { detectTapGestures { touched = System.currentTimeMillis() } },
         contentAlignment = Alignment.Center,
     ) {
-        Column(Modifier.alpha(alpha).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            BigClock(fmtClock(c, now), Color(0xFFC9D3E6))
+        val soft = Color(0xFF8C97AD)
+        Column(
+            Modifier.fillMaxSize().alpha(alpha).systemBarsPadding().padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.weight(1f))
+            BigClock(fmtClock(c, now), Moon)
             val a = live.alarm
             Text(
                 when {
@@ -95,40 +104,30 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
                     a.plan.hasWindow -> "Waking you between ${fmtClock(c, a.windowStart)} and ${fmtClock(c, a.deadline)}"
                     else -> "Alarm at ${fmtClock(c, a.setTime)}"
                 },
-                color = Color(0xFFC9D3E6), textAlign = TextAlign.Center,
+                color = Moon, textAlign = TextAlign.Center,
             )
             TextButton(onClick = { touched = System.currentTimeMillis(); change = true }) { Text(if (a == null) "Add an alarm" else "Change alarm") }
-            if (live.source != "accelerometer") {
-                Text(if (live.micOk) "Listening · ${live.levelDb.toInt()} dB" else "The microphone is silent", color = Color(0xFF8C97AD))
-                LinearProgressIndicator({ (live.levelDb / 70f).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(0.6f))
-            } else Text("Tracking motion", color = Color(0xFF8C97AD))
-            Text(power, color = Color(0xFF8C97AD))
-            TextButton(onClick = onSleepAid) { Text(if (sound != null) "Sleep sound playing" else "Sleep sounds") }
-            if (tip) Text(
-                if (live.source == "accelerometer") "Keep the phone face down on the mattress." else "Leave the phone face up near the bed, and keep Lunora open.",
-                color = Color(0xFF8C97AD), textAlign = TextAlign.Center,
+            Spacer(Modifier.weight(0.7f))
+            if (live.source != "accelerometer") SoundMeter(live.micOk) else Text("Tracking motion", color = soft)
+            Text(
+                when {
+                    !tip -> "You can turn the screen off"
+                    live.source == "accelerometer" -> "Keep the phone face down on the mattress"
+                    else -> "Leave the phone face up near the bed"
+                },
+                Modifier.padding(top = 6.dp), color = soft, textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(24.dp))
-            Box(contentAlignment = Alignment.Center) {
-                CircularProgressIndicator({ hold }, Modifier.size(128.dp), strokeWidth = 5.dp, trackColor = Color(0x14FFFFFF))
-                Box(
-                    Modifier.size(108.dp).background(Color(0x14FFFFFF), CircleShape)
-                        .pointerInput(Unit) {
-                            detectTapGestures(onPress = {
-                                touched = System.currentTimeMillis()
-                                val start = System.currentTimeMillis()
-                                var done = false
-                                val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launchHold(start) { p ->
-                                    hold = p
-                                    if (p >= 1f && !done) { done = true; TrackingService.send(c, TrackingService.ACTION_STOP, fromUi = true) }
-                                }
-                                tryAwaitRelease()
-                                job.cancel(); hold = 0f
-                            })
-                        }.clickable { },
-                    contentAlignment = Alignment.Center,
-                ) { Text("Hold to\nend night", textAlign = TextAlign.Center) }
+            Spacer(Modifier.weight(0.7f))
+            TextButton(onClick = onSleepAid) { Text(if (sound != null) "Sleep sound playing" else "Sleep sounds") }
+            Text(power, color = soft)
+            Spacer(Modifier.weight(0.5f))
+            if (ending) Text("Ending the night…", Modifier.padding(vertical = 36.dp), color = Moon)
+            else SwipeUp("Swipe up to end the night", "Let go to end the night", color = Moon, onStart = { touched = System.currentTimeMillis() }) {
+                ending = true
+                TrackingService.send(c, TrackingService.ACTION_STOP, fromUi = true)
             }
+            if (!s.keepShortSessions && now - live.startMs < 15 * 60_000)
+                Text("Nights under 15 minutes aren't saved", Modifier.padding(bottom = 8.dp), color = soft, style = MaterialTheme.typography.bodySmall)
         }
     }
 
@@ -189,11 +188,36 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
     }
 }
 
-private fun kotlinx.coroutines.CoroutineScope.launchHold(start: Long, onProgress: (Float) -> Unit) = launch {
-    while (true) {
-        val p = ((System.currentTimeMillis() - start) / 1500f).coerceAtMost(1f)
-        onProgress(p)
-        if (p >= 1f) break
-        delay(16)
+/** What the microphone hears: a bar for each moment of the last 5 s, newest on the right. */
+@Composable
+private fun SoundMeter(micOk: Boolean) {
+    val flow = LunoraApp.instance.tracking.sound
+    var trail by remember { mutableStateOf(FloatArray(0)) }
+    val owner = LocalContext.current as? LifecycleOwner
+    // Only while visible: with the screen off, nothing is drawn all night.
+    LaunchedEffect(owner) { owner?.lifecycle?.repeatOnLifecycle(Lifecycle.State.STARTED) { flow.collect { trail = it } } }
+    val latest = trail.takeLast(10).maxOrNull()
+    Canvas(Modifier.fillMaxWidth().height(96.dp)) {
+        val slots = TrackingState.SOUND_TRAIL
+        val step = size.width / slots
+        // Measured from the quietest moment on show, so that it moves in a quiet room and with any microphone.
+        val floor = trail.minOrNull() ?: 0f
+        for (i in 0 until slots) {
+            val db = trail.getOrNull(i - (slots - trail.size))
+            val part = if (db == null || !micOk) 0f else ((db - floor) / 30f).coerceIn(0f, 1f)
+            val h = (part * size.height).coerceAtLeast(step * 0.5f)
+            drawRoundRect(
+                lerp(StageRem, Dawn, part).copy(alpha = 0.25f + 0.65f * i / slots),
+                Offset(i * step + step * 0.25f, (size.height - h) / 2), Size(step * 0.5f, h), CornerRadius(step * 0.25f),
+            )
+        }
     }
+    Text(
+        when {
+            !micOk -> "No sound from the microphone"
+            latest == null -> "Starting the microphone…"
+            else -> "Listening · ${latest.toInt()} dB"
+        },
+        Modifier.padding(top = 8.dp), color = if (micOk) Color(0xFF8C97AD) else Dawn,
+    )
 }

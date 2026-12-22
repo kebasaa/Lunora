@@ -14,6 +14,8 @@ fun interface ChunkClassifier {
 interface PipelineListener {
     fun onMovement(e: MovementEvent, sound: SoundEvent) {}
     fun onSoundEvent(e: SoundEvent) {}
+    /** Loudest level of the last 93 ms, for the live display. */
+    fun onLevel(db: Float) {}
     fun onLevelBlock(b: LevelStats.Block) {}
     fun onBreathing(timeMs: Long, estimate: BreathingRate.Estimate) {}
     fun onHealth(state: AudioHealth.State, sinceMs: Long?) {}
@@ -67,6 +69,8 @@ class NightPipeline(
     private var snoreAudio: Triple<SoundEvent, FloatArray, Long>? = null
     private var blockStartMs: Long? = null
     private var stopped = false
+    private var levelPeak = 0f
+    private var levelFrames = 0
 
     val soundEvents = ArrayList<SoundEvent>()
     val breathing = ArrayList<Pair<Long, BreathingRate.Estimate>>()
@@ -87,6 +91,8 @@ class NightPipeline(
         chunkAudioLen += copy
         front.process(x, n) { mf ->
             recentSpl.add(mf.splDb.toDouble())
+            levelPeak = max(levelPeak, mf.splDb)
+            if (++levelFrames == MelFrontEnd.MEL_PER_EVENT_FRAME) { listener.onLevel(levelPeak); levelPeak = 0f; levelFrames = 0 }
             levels.push(mf.splDb, startMs)?.let(listener::onLevelBlock)
             dsp.push(mf)?.let { onEventFrame(it) }
         }

@@ -19,7 +19,6 @@ class TrackingState {
         val micOk: Boolean = true,
         val movements: Int = 0,
         val snores: Int = 0,
-        val levelDb: Float = 0f,
         val lastEndedValid: Boolean? = null,
     ) {
         val ringing get() = alarm?.state == AlarmState.FIRED
@@ -33,8 +32,19 @@ class TrackingState {
     /** Session id of the last night that ended (valid ones only), for the morning prompts. */
     val ended = MutableStateFlow<String?>(null)
 
-    fun set(l: Live?) { _live.value = l }
+    /** Sound levels (dB) of the last few seconds, oldest first: what the microphone hears right now. */
+    val sound = MutableStateFlow(FloatArray(0))
+
+    fun heard(db: Float) {
+        val old = sound.value
+        val keep = minOf(old.size, SOUND_TRAIL - 1)
+        sound.value = FloatArray(keep + 1) { if (it < keep) old[old.size - keep + it] else db }
+    }
+
+    fun set(l: Live?) { _live.value = l; if (l == null) sound.value = FloatArray(0) }
     fun update(f: (Live) -> Live) { _live.value?.let { _live.value = f(it) } }
+
+    companion object { const val SOUND_TRAIL = 54 } // about 5 s
 }
 
 /** Recovery record (02 §4.2, §6): enough to rebuild the session after process death. */

@@ -61,6 +61,10 @@ class AudioHealth {
     private var lastSample = Float.NaN
     private var sameCount = 0
     private var lastFrameEndMs: Long? = null
+    private var begunMs: Long? = null
+
+    /** Recording was started: from now on frames are expected. */
+    fun begin(nowMs: Long) { begunMs = nowMs }
 
     /** Process one 100 ms frame. Returns the new state when it changed. */
     fun frame(x: FloatArray, n: Int, startMs: Long, endMs: Long): State? {
@@ -87,7 +91,7 @@ class AudioHealth {
 
     /** Called by a 30 s watchdog when no frame arrived at all. */
     fun noFrames(nowMs: Long): State? {
-        val last = lastFrameEndMs ?: return null
+        val last = lastFrameEndMs ?: begunMs ?: return null
         return if (nowMs - last > 30_000) set(State.MISSING_INPUT, last) else null
     }
 

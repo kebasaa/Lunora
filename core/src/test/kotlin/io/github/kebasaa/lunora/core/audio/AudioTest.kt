@@ -131,6 +131,29 @@ class EventLogicTest {
         assertEquals(2.0, LevelStats.bedroomNoise(listOf(1.0, 2.0, 30.0))!!, 0.0)
     }
 
+    @Test fun aMicrophoneThatNeverDeliversIsNoticed() {
+        val h = AudioHealth()
+        assertNull(h.noFrames(60_000))
+        h.begin(60_000)
+        assertNull(h.noFrames(80_000))
+        assertEquals(AudioHealth.State.MISSING_INPUT, h.noFrames(91_000))
+        assertEquals(60_000L, h.unhealthySinceMs)
+    }
+
+    @Test fun liveLevelsArriveWithinASecond() {
+        val seen = ArrayList<Float>()
+        val pipe = NightPipeline(0, 7.19, object : PipelineListener { override fun onLevel(db: Float) { seen += db } }, clipsAllowed = { false })
+        val r = Random(5)
+        fun second(from: Long, amp: Double) = repeat(10) { f ->
+            pipe.frame(FloatArray(4410) { (r.nextDouble(-1.0, 1.0) * amp).toFloat() }, 4410, from + f * 100L, from + f * 100L + 100)
+        }
+        second(0, 0.001)
+        assertTrue(seen.size in 9..11)
+        val quiet = seen.last()
+        second(1000, 0.1)
+        assertTrue(quiet > 0 && seen.last() > quiet + 30)
+    }
+
     @Test fun flatLineDetected() {
         val h = AudioHealth()
         var state: AudioHealth.State? = null

@@ -422,7 +422,7 @@ class TrackingService : Service() {
                 sleepAidActive = { SleepAid.playing },
             )
             val cap = AudioCapture { x, n, s, e -> p.frame(x, n, s, e) }
-            if (cap.start()) { pipeline = p; audio = cap; micActive = true }
+            if (cap.start()) { p.health.begin(System.currentTimeMillis()); pipeline = p; audio = cap; micActive = true }
         }
         val needAccel = r.source == "accelerometer" || r.source == "hybrid" || !micActive
         if (needAccel && accel == null && sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null) {
@@ -536,11 +536,9 @@ class TrackingService : Service() {
                 if (e.cls == SoundClass.SNORING) app.tracking.update { it.copy(snores = it.snores + 1) }
             }
         }
+        override fun onLevel(db: Float) { app.tracking.heard(db) }
         override fun onLevelBlock(b: LevelStats.Block) {
-            scope.launch {
-                event(b.endMs, "noise5min", value = b.median.toFloat(), meta = b.loud.toString())
-                app.tracking.update { it.copy(levelDb = b.median.toFloat()) }
-            }
+            scope.launch { event(b.endMs, "noise5min", value = b.median.toFloat(), meta = b.loud.toString()) }
         }
         override fun onBreathing(timeMs: Long, estimate: BreathingRate.Estimate) {
             scope.launch { event(timeMs, "breathing", value = estimate.bpm?.toFloat(), meta = estimate.confidence.toString()) }
@@ -840,13 +838,16 @@ class TrackingService : Service() {
         }
     }
 
+    /** False also when the microphone could not be started at all. */
+    private fun micWorks() = micActive && (pipeline?.health?.state ?: AudioHealth.State.HEALTHY) == AudioHealth.State.HEALTHY
+
     private fun publish() {
         val r = rec ?: return
         val prev = app.tracking.live.value
         app.tracking.set(
             TrackingState.Live(
-                r.sessionId, r.startMs, alarm, r.source, micOk = prev?.micOk ?: true,
-                movements = prev?.movements ?: 0, snores = prev?.snores ?: 0, levelDb = prev?.levelDb ?: 0f,
+                r.sessionId, r.startMs, alarm, r.source, micOk = micWorks(),
+                movements = prev?.movements ?: 0, snores = prev?.snores ?: 0,
             ),
         )
     }
