@@ -35,7 +35,7 @@ class NightPipeline(
     private val clipsAllowed: (Long) -> Boolean = { it - sessionStartMs >= RECORDING_DELAY_MS },
     private val isAsleep: (Long) -> Boolean = { false },
     private val sleepAidActive: () -> Boolean = { false },
-    private val calibration: Map<SoundClass, Pair<Double, Double>> = DEFAULT_CALIBRATION,
+    private val calibration: Map<SoundClass, Pair<Double, Double>> = emptyMap(),
     random01: () -> Double = Math::random,
 ) {
     private val front = MelFrontEnd(levelOffsetDb)
@@ -51,6 +51,9 @@ class NightPipeline(
     private val dspMove = DoubleArray(frames)
     private val dspSnore = DoubleArray(frames)
     private val dspOut = arrayOfNulls<DspDetector.Output>(frames)
+    private val snoreGate = SnoreGate()
+    /** (time, voice-band rise) of the last minute. */
+    private val voiceRise = ArrayDeque<Pair<Long, Double>>()
     private var chunkFrame = 0
     private var eventFrameIndex = 0L
     private val chunkAudio = FloatArray(MelFrontEnd.CHUNK_MEL_FRAMES * MelFrontEnd.HOP + MelFrontEnd.N_FFT)
@@ -131,18 +134,30 @@ class NightPipeline(
         for (i in 0 until frames) {
             val t = eventFrameMs(chunkStartIdx + i)
             val o = dspOut[i]!!
+            voiceRise.addLast(t to o.voiceRise)
+            if (voiceRise.size > DspDetector.WINDOW_60S) voiceRise.removeFirst()
             // The classifier may only call something a movement that also stands out.
             val pm = if (o.rise >= MIN_MOVEMENT_RISE_DB) probs.getValue(SoundClass.MOVEMENT)[i] else 0.0
             movement.push(pm, t, o.rise, o.excess, o.excessHigh, o.jumpFrames)?.let { m -> handleEvent(m)?.let { chunkEvents += it } }
             for ((c, p) in probs) {
                 if (c == SoundClass.MOVEMENT) continue
                 val e = trackers.getValue(c).push(p[i], t) ?: continue
-                handleEvent(e)?.let { chunkEvents += it }
+                // Of a snoring episode only the newest snore can become a clip; the audio of older ones may be gone.
+                if (c == SoundClass.SNORING) snore(e)?.let { chunkEvents += it }
+                else handleEvent(e)?.let { chunkEvents += it }
             }
         }
         chunkFrame = 0
         chunkAudioLen = 0
         clips(chunkEvents)
+    }
+
+    /** Passes snores on once they form an episode. Returns the newest one passed on. */
+    private fun snore(e: SoundEvent): SoundEvent? {
+        val heard = voiceRise.filter { it.first >= e.startMs && it.first < e.endMs }.map { it.second }.sorted()
+        val rise = if (heard.isEmpty()) 0.0 else heard[heard.size * 8 / 10]
+        if (rise < MIN_SNORE_RISE_DB) return null
+        return snoreGate.push(e.copy(rise = rise)).mapNotNull { handleEvent(it) }.lastOrNull()
     }
 
     private fun handleEvent(raw: SoundEvent): SoundEvent? {
@@ -204,7 +219,7 @@ class NightPipeline(
     fun finish(endMs: Long) {
         if (chunkFrame > 0) closeChunk(chunkFrame)
         movement.flush()?.let { handleEvent(it) }
-        for (t in trackers.values) t.flush(endMs)?.let { handleEvent(it) }
+        for (t in trackers.values) t.flush(endMs)?.let { if (it.cls == SoundClass.SNORING) snore(it) else handleEvent(it) }
         levels.close(endMs)?.let(listener::onLevelBlock)
         if (blockStartMs != null) endBlock()
         stopped = true
@@ -215,13 +230,14 @@ class NightPipeline(
         const val RECORDING_DELAY_MS = 3_600_000L
         private const val MIN_MOVEMENT_RISE_DB = 3.0
         val BREATH_WINDOW = (60 / MelFrontEnd.EVENT_FRAME_SECONDS).toInt()
-        /** 03 §3.5 A: YAMNet under-scores quiet snoring, so snoring starts at a = 1.5. [G] */
-        val DEFAULT_CALIBRATION = mapOf(SoundClass.SNORING to (1.5 to 0.0))
+        /** How far a snore must stand out from the background between 0.1 and 2 kHz. */
+        private const val MIN_SNORE_RISE_DB = 6.0
 
         /** The `detector` stored with each event: which detector(s) produced the class's frame scores. */
         fun detectorOf(c: SoundClass, hasClassifier: Boolean): String = when {
             !hasClassifier -> "dsp"
-            c == SoundClass.MOVEMENT || c == SoundClass.SNORING -> "yamnet+dsp"
+            c == SoundClass.MOVEMENT -> "yamnet+dsp"
+            c == SoundClass.SNORING -> "yamnet+dsp-v2" // before v2 the scores were raised, see SnoreGate
             else -> "yamnet"
         }
     }

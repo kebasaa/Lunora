@@ -197,7 +197,7 @@ class ScoreFusionTest {
     private val snore = doubleArrayOf(0.8, 0.2, 0.0, 1.0)
 
     @Test fun dspOnlyWithoutClassifier() {
-        val f = ScoreFusion.fuse(n, move, snore, null, NightPipeline.DEFAULT_CALIBRATION)
+        val f = ScoreFusion.fuse(n, move, snore, null)
         assertEquals(setOf(SoundClass.MOVEMENT, SoundClass.SNORING), f.keys)
         assertArrayEquals(move, f.getValue(SoundClass.MOVEMENT), 0.0)
         assertArrayEquals(snore, f.getValue(SoundClass.SNORING), 0.0)
@@ -208,12 +208,11 @@ class ScoreFusionTest {
         assertArrayEquals(doubleArrayOf(0.5, 0.9, 0.0, 0.3), ScoreFusion.fuse(n, move, snore, ml).getValue(SoundClass.MOVEMENT), 1e-12)
     }
 
-    @Test fun snoringFollowsSpecFormulaAfterCalibration() {
+    @Test fun snoringFollowsTheFusionFormula() {
         val y = doubleArrayOf(0.2, 0.4, 0.0, 0.8)
-        val f = ScoreFusion.fuse(n, move, snore, mapOf(SoundClass.SNORING to y), NightPipeline.DEFAULT_CALIBRATION)
-            .getValue(SoundClass.SNORING)
-        // Y' = clamp(1.5·Y): 0.3, 0.6, 0, 1.0; final = max(Y', 0.5·dsp + 0.5·Y').
-        assertArrayEquals(doubleArrayOf(0.55, 0.6, 0.0, 1.0), f, 1e-12)
+        val f = ScoreFusion.fuse(n, move, snore, mapOf(SoundClass.SNORING to y)).getValue(SoundClass.SNORING)
+        // max(Y, 0.5·dsp + 0.5·Y), and the classifier's score isn't raised.
+        assertArrayEquals(doubleArrayOf(0.5, 0.4, 0.0, 0.9), f, 1e-12)
     }
 
     @Test fun dspAloneCannotPushSnoringOverThreshold() {
@@ -257,6 +256,41 @@ class PipelineClassifierTest {
         assertTrue(talk.all { it.detector == "yamnet" && abs(it.durationS - 21 * MelFrontEnd.EVENT_FRAME_SECONDS) < 0.2 })
     }
 
+    /** Snores found when noise bursts of a second start at [burstsAt], and the classifier calls [snoring] frames snoring. */
+    private fun snores(burstsAt: List<Int>, snoring: (loud: Boolean, frame: Int) -> Boolean = { loud, _ -> loud }): List<SoundEvent> {
+        val events = ArrayList<SoundEvent>()
+        val pipe = NightPipeline(0, 7.19, object : PipelineListener {
+            override fun onSoundEvent(e: SoundEvent) { if (e.cls == SoundClass.SNORING) events += e }
+        }, classifier = { audio, frames ->
+            val per = MelFrontEnd.HOP * MelFrontEnd.MEL_PER_EVENT_FRAME
+            mapOf(SoundClass.SNORING to DoubleArray(frames) { i ->
+                val loud = (i * per until minOf(audio.size, (i + 1) * per)).any { abs(audio[it]) > 0.02f }
+                if (snoring(loud, i)) 0.9 else 0.0
+            })
+        }, clipsAllowed = { false })
+        val r = kotlin.random.Random(3)
+        for (f in 0 until 600) {
+            val amp = if (f / 10 in burstsAt) 0.1 else 0.001
+            pipe.frame(FloatArray(4410) { (r.nextDouble(-1.0, 1.0) * amp).toFloat() }, 4410, f * 100L, f * 100L + 100)
+        }
+        pipe.finish(60_000)
+        return events
+    }
+
+    @Test fun onlyRhythmicSnoresCount() {
+        assertEquals(3, snores(listOf(31, 35, 39)).size)
+        assertEquals(5, snores(listOf(23, 27, 31, 35, 39)).size)
+        assertEquals(0, snores(listOf(31)).size)
+        assertEquals(0, snores(listOf(31, 35)).size)
+        assertEquals("no rhythm", 0, snores(listOf(21, 24, 31, 50)).size)
+    }
+
+    @Test fun noiseAloneIsNoSnoring() {
+        assertEquals(0, snores(emptyList()).size)
+        // Even if the classifier hears something every few seconds: nothing stands out.
+        assertEquals(0, snores(emptyList()) { _, i -> i % 40 < 12 }.size)
+    }
+
     @Test fun failingClassifierFallsBackToDsp() {
         val events = run { _, _ -> error("model crashed") }
         // The night goes on; no classifier-only event appears.
@@ -266,7 +300,7 @@ class PipelineClassifierTest {
     @Test fun detectorLabels() {
         assertEquals("dsp", NightPipeline.detectorOf(SoundClass.SNORING, false))
         assertEquals("yamnet+dsp", NightPipeline.detectorOf(SoundClass.MOVEMENT, true))
-        assertEquals("yamnet+dsp", NightPipeline.detectorOf(SoundClass.SNORING, true))
+        assertEquals("yamnet+dsp-v2", NightPipeline.detectorOf(SoundClass.SNORING, true))
         assertEquals("yamnet", NightPipeline.detectorOf(SoundClass.COUGHING, true))
     }
 }

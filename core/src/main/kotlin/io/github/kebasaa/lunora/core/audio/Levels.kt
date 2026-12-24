@@ -108,6 +108,41 @@ class AudioHealth {
     companion object { const val SAMPLE_RATE = 44_100 }
 }
 
+/**
+ * Tells snoring from single sounds (03 §5.1): only a series of at least three snores in the rhythm of breathing counts.
+ * Feed it snores in order of time.
+ */
+class SnoreGate {
+    private val run = ArrayList<SoundEvent>()
+    private var passedUntil = Long.MIN_VALUE
+
+    /** Returns the snores that this one confirms: none, the first three of a series together, then each further one. */
+    fun push(e: SoundEvent): List<SoundEvent> {
+        if (confidence(e) < MIN_CONFIDENCE) return emptyList()
+        run.lastOrNull()?.let { last ->
+            val step = e.startMs - last.startMs
+            val before = if (run.size > 1) last.startMs - run[run.size - 2].startMs else step
+            if (step !in STEP_MS) run.clear()
+            else if (step.toDouble() / before !in STEP_CHANGE) { run.clear(); run += last }
+        }
+        run += e
+        if (run.size < MIN_SNORES) return emptyList()
+        val new = run.filter { it.startMs > passedUntil }
+        passedUntil = e.startMs
+        return new
+    }
+
+    companion object {
+        const val MIN_SNORES = 3
+        const val MIN_CONFIDENCE = 0.6
+        private val STEP_MS = 2_000L..8_000L
+        private val STEP_CHANGE = 0.67..1.5
+
+        /** Snoring scores of version 0.1 were raised by half. */
+        fun confidence(e: SoundEvent): Double = if (e.detector == "yamnet+dsp") e.meanConf / 1.5 else e.meanConf
+    }
+}
+
 /** Snore episodes (03 §5.1). Lunora counts the final episode too. */
 object SnoreEpisodes {
     data class Episode(val startMs: Long, val endMs: Long, val count: Int) {
@@ -117,7 +152,8 @@ object SnoreEpisodes {
     data class Summary(val episodes: List<Episode>, val snoreSeconds: Int)
 
     fun compute(snores: List<SoundEvent>): Summary {
-        val s = snores.filter { it.meanConf >= 0.6 }.sortedBy { it.startMs }
+        val gate = SnoreGate()
+        val s = snores.sortedBy { it.startMs }.flatMap { gate.push(it) }
         val eps = ArrayList<Episode>()
         var i = 0
         while (i < s.size) {
@@ -126,7 +162,7 @@ object SnoreEpisodes {
             var c = 1
             var j = i + 1
             while (j < s.size && s[j].startMs - end < 10_000) { end = max(end, s[j].endMs); c++; j++ }
-            if (c >= 3) eps += Episode(first.startMs, end, c)
+            eps += Episode(first.startMs, end, c)
             i = j
         }
         return Summary(eps, eps.sumOf { it.durationS })

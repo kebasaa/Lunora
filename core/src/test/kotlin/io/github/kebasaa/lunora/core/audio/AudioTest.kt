@@ -93,6 +93,9 @@ class EventLogicTest {
         assertEquals(2, sum.episodes.size)
         assertEquals(13 + 10, sum.snoreSeconds)
         assertEquals(0, SnoreEpisodes.compute(ev.map { it.copy(meanConf = 0.5) }).episodes.size)
+        // Scores stored by version 0.1 were raised by half.
+        assertEquals(0, SnoreEpisodes.compute(ev.map { it.copy(detector = "yamnet+dsp") }).episodes.size)
+        assertEquals(2, SnoreEpisodes.compute(ev.map { it.copy(detector = "yamnet+dsp", meanConf = 0.95) }).episodes.size)
     }
 
     @Test fun clipHelpers() {
