@@ -32,8 +32,17 @@ jobs:
       - name: Lint
         run: ./gradlew --no-daemon lintDebug
 
+      # Robolectric downloads its Android files (150 MB) itself, outside of Gradle's cache. Kept here,
+      # so that a busy download server can't fail every run.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
+
+      # --continue: the tests of :core also run if those of :app fail.
       - name: Unit tests
-        run: ./gradlew --no-daemon test
+        run: ./gradlew --no-daemon --continue test
 
       - name: Assemble debug APK
         run: ./gradlew --no-daemon assembleDebug
