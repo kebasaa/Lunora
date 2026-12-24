@@ -40,6 +40,8 @@ import io.github.kebasaa.lunora.core.analysis.AccelMovementDetector
 import io.github.kebasaa.lunora.core.analysis.LegacyTimeline
 import io.github.kebasaa.lunora.core.audio.AudioHealth
 import io.github.kebasaa.lunora.core.audio.BreathingRate
+import io.github.kebasaa.lunora.core.audio.ClipAudio
+import io.github.kebasaa.lunora.core.audio.ClipFilter
 import io.github.kebasaa.lunora.core.audio.LevelStats
 import io.github.kebasaa.lunora.core.audio.NightPipeline
 import io.github.kebasaa.lunora.core.audio.PipelineListener
@@ -557,7 +559,9 @@ class TrackingService : Service() {
         }
     }
 
-    private suspend fun saveClip(sid: String, e: SoundEvent, rule: String, audio: FloatArray, onsetOffsetMs: Long) {
+    private suspend fun saveClip(sid: String, e: SoundEvent, rule: String, recorded: FloatArray, onsetOffsetMs: Long) {
+        if (!ClipFilter.standsOut(recorded)) return // nothing but background to hear
+        val audio = ClipFilter.clean(recorded)
         val id = UUID.randomUUID().toString()
         val dir = File(filesDir, "clips/$sid")
         val m4a = File(dir, "$id.m4a")
@@ -566,7 +570,7 @@ class TrackingService : Service() {
         val start = e.startMs - onsetOffsetMs
         app.db.clips().upsert(
             ClipEntity(id, sid, start, start + audio.size * 1000L / 44_100, e.cls.name, e.score.toFloat(), e.meanConf.toFloat(), rule,
-                io.github.kebasaa.lunora.core.audio.ClipAudio.playbackGain(audio), m4a.name, wave.name),
+                ClipAudio.playbackGain(audio), m4a.name, wave.name),
         )
     }
 

@@ -105,7 +105,8 @@ class EventLogicTest {
         assertEquals(127, w[0].toInt())
         assertEquals(12, w[1].toInt())
         assertEquals(2f, ClipAudio.playbackGain(x))
-        assertEquals(100f, ClipAudio.playbackGain(FloatArray(10) { 0.001f }))
+        assertEquals(10f, ClipAudio.playbackGain(FloatArray(10) { 0.001f }))
+        assertEquals(10f, ClipAudio.playbackGain(FloatArray(10)))
         assertEquals(0, ClipAudio.cropStart(20_000, 441_000 * 2))
         assertEquals(100_000 - 44_100, ClipAudio.cropStart(100_000, 441_000 * 2))
     }
@@ -166,6 +167,58 @@ class EventLogicTest {
         assertEquals(AudioHealth.State.HEALTHY, h.frame(FloatArray(4410) { it * 1e-5f }, 4410, 20_000, 20_100))
         assertEquals(18.8, h.missingSeconds, 1e-9)
         assertTrue(h.transitions >= 3)
+    }
+}
+
+class ClipFilterTest {
+    private val rate = 44_100
+    private val r = Random(9)
+    private val noise = FloatArray(rate * 10) { (r.nextDouble(-1.0, 1.0) * 0.005).toFloat() }
+    /** Harmonics of 150 Hz that swell four times a second, from 4 to 6 s. */
+    private val voice = FloatArray(rate * 10) { i ->
+        val t = i / rate.toDouble()
+        if (t !in 4.0..6.0) 0f
+        else ((1..11).sumOf { k -> sin(2 * PI * 150 * k * t) / k } * 0.03 * (1 + 0.5 * sin(2 * PI * 4 * t))).toFloat()
+    }
+
+    private fun mix(a: FloatArray, b: FloatArray) = FloatArray(a.size) { a[it] + b[it] }
+    private fun tone(hz: Double, amp: Double) = FloatArray(rate * 10) { (sin(2 * PI * hz * it / rate) * amp).toFloat() }
+    private fun rms(x: FloatArray, from: Double, to: Double): Double {
+        val range = (from * rate).toInt() until (to * rate).toInt()
+        return kotlin.math.sqrt(range.sumOf { x[it].toDouble() * x[it] } / range.count())
+    }
+    /** Amplitude of a tone in the quiet part of [x]. */
+    private fun amplitude(x: FloatArray, hz: Double): Double {
+        val range = rate until 3 * rate
+        val c = range.sumOf { x[it] * kotlin.math.cos(2 * PI * hz * it / rate) }
+        val s = range.sumOf { x[it] * sin(2 * PI * hz * it / rate) }
+        return 2 * kotlin.math.sqrt(c * c + s * s) / range.count()
+    }
+
+    @Test fun lowersNoiseAndKeepsTheVoice() {
+        val y = ClipFilter.clean(mix(noise, voice))
+        assertEquals(rate * 10, y.size)
+        assertTrue("noise ${rms(y, 1.0, 3.5) / rms(noise, 1.0, 3.5)}", rms(y, 1.0, 3.5) < 0.5 * rms(noise, 1.0, 3.5))
+        assertEquals(1.0, rms(y, 4.2, 5.8) / rms(voice, 4.2, 5.8), 0.1)
+        var xy = 0.0; var xx = 0.0; var yy = 0.0
+        for (i in (4.2 * rate).toInt() until (5.8 * rate).toInt()) { xy += voice[i] * y[i]; xx += voice[i] * voice[i]; yy += y[i] * y[i] }
+        assertTrue(xy / kotlin.math.sqrt(xx * yy) > 0.98)
+    }
+
+    @Test fun lowersRumbleAndTonesOfAnyPitch() {
+        for (hz in listOf(247.0, 1_000.0, 1_234.5, 6_100.0)) {
+            val y = ClipFilter.clean(mix(mix(noise, voice), tone(hz, 0.003)))
+            assertTrue("$hz Hz: ${amplitude(y, hz)}", amplitude(y, hz) < 0.4 * 0.003)
+        }
+        assertTrue(amplitude(ClipFilter.clean(mix(noise, tone(40.0, 0.02))), 40.0) < 0.1 * 0.02)
+    }
+
+    @Test fun clipsWithoutAClearSoundDontStandOut() {
+        assertTrue(!ClipFilter.standsOut(noise))
+        assertTrue(!ClipFilter.standsOut(FloatArray(rate * 10)))
+        assertTrue(!ClipFilter.standsOut(FloatArray(100)))
+        assertTrue(ClipFilter.standsOut(mix(noise, voice)))
+        assertEquals(100, ClipFilter.clean(FloatArray(100)).size)
     }
 }
 

@@ -173,12 +173,14 @@ object SnoreEpisodes {
 object ClipAudio {
     const val MAX_SAMPLES = 441_000
     const val PRE_ROLL_MS = 1_000L
+    /** More would mostly amplify noise. */
+    const val MAX_GAIN = 10f
 
     fun playbackGain(x: FloatArray): Float {
         var peak = 0f
         for (v in x) peak = max(peak, abs(v))
-        if (peak <= 0f) return 100f
-        return (1f / peak).coerceIn(1f, 100f)
+        if (peak <= 0f) return MAX_GAIN
+        return (1f / peak).coerceIn(1f, MAX_GAIN)
     }
 
     /** Waveform thumbnail: one byte (0..127) per 100 ms. */

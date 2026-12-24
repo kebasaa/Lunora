@@ -92,6 +92,7 @@ import io.github.kebasaa.lunora.core.analysis.Segment
 import io.github.kebasaa.lunora.core.analysis.Stage
 import io.github.kebasaa.lunora.core.analysis.StageGraph
 import io.github.kebasaa.lunora.core.audio.BreathingRate
+import io.github.kebasaa.lunora.core.audio.ClipAudio
 import io.github.kebasaa.lunora.core.metrics.Metrics
 import io.github.kebasaa.lunora.data.ClipEntity
 import io.github.kebasaa.lunora.data.SessionEntity
@@ -503,8 +504,8 @@ private fun ClipsSection(s: SessionEntity, clips: List<ClipEntity>) {
         runCatching {
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
             mp.setDataSource(File(dir, clip.audioFile).absolutePath); mp.prepare()
-            // Apply the stored playback gain so quiet clips are audible.
-            runCatching { LoudnessEnhancer(mp.audioSessionId).also { boost.value = it }.apply { setTargetGain((2000 * kotlin.math.log10(clip.playbackGain.toDouble())).toInt().coerceIn(0, 4000)); enabled = true } }
+            // Quiet clips are amplified, but not as much as version 0.1 stored: that was mostly noise.
+            runCatching { LoudnessEnhancer(mp.audioSessionId).also { boost.value = it }.apply { setTargetGain((2000 * kotlin.math.log10(clip.playbackGain.coerceIn(1f, ClipAudio.MAX_GAIN).toDouble())).toInt()); enabled = true } }
             mp.setOnCompletionListener { playing = null }
             mp.start()
             player.value = mp; playing = clip.id
