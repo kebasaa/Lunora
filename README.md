@@ -4,7 +4,7 @@
 
 Lunora (from *Luna* and *Aurora*) is a free, open-source smart alarm for Android. It wakes you at a light moment inside a time window you choose, tracks your sleep if you let it, and records short clips of snoring, sleep talking and other night sounds that you can play back and export. All features are available to everyone. There are no accounts, ads, trackers or subscriptions, and your data stays on your phone.
 
-> **Status:** early development (0.1.0). The app builds and its logic is unit-tested, but it has not yet been tested on real devices. Expect rough edges.
+> **Status:** early development (0.2.0). The app has been tried for one night on one phone, and 0.2.0 fixes what that night showed. Its logic is unit-tested, but sleep phases, awake times and snoring have not been checked over several nights yet. Expect rough edges.
 
 ## Features
 
@@ -21,13 +21,16 @@ Lunora (from *Luna* and *Aurora*) is a free, open-source smart alarm for Android
 - **On by default, if you allow the microphone.** Refuse it or switch tracking off, and nights are alarm only.
 - **Charging:** tracking listens all night, so Lunora asks you to plug the phone in. If you don't, it offers the alarm alone. Below 20 % without a charger, it stops tracking, keeps the night so far and saves the rest of the battery for the alarm.
 - **Two ways to track:** the microphone (phone on the nightstand) or the accelerometer (phone on the mattress). You can also run both at once.
-- **Sleep timeline:** asleep and awake periods across the night, plus an estimated sleep-stage graph (awake, light, REM, deep). The stages come from a transparent heuristic and are an estimate.
+- **Sleep timeline:** asleep and awake periods across the night, plus an estimated sleep-stage graph (awake, light, REM, deep). The stages come from a transparent heuristic and are an estimate. If your breathing can't be heard, they rest on movement alone, and the app says so.
+- **Two in bed:** if Lunora hears two people, the quieter movements count less. Put the phone on your side.
+- **Corrections:** mark any part of a night as asleep or awake, and the night is calculated again
 - **Sound events:** snoring, sleep talking, coughing, movement and other sounds. They are detected by on-device signal processing combined with the open [YAMNet](https://www.kaggle.com/models/google/yamnet) audio classifier.
 - **Breathing rate, ambient noise and light levels**
 - **Robust overnight:** a foreground service that survives Doze, and resumes if Android kills the app during the night
 
 ### Sound clips
 - Short recordings of snoring, sleep talking and other notable sounds, with play, filter, label, share and delete
+- Background noise is reduced and rumble cut before a clip is saved
 - Snore episodes and total snore time per night
 - A retention policy keeps storage use in check
 

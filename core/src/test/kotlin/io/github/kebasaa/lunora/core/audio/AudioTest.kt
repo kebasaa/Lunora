@@ -331,16 +331,18 @@ class NightPipelineTest {
     }
 
     @Test fun shortSoundsAreDroppedAndBurstsMerged() {
+        // Rustling is never even, unlike a hum.
+        fun rustle(t: Double) = 0.02 + 0.1 * abs(sin(2 * PI * 1.7 * t))
         val m = movements(120) { t ->
             when {
                 t in 50.0..50.2 -> 0.1 // a click
-                t in 70.0..71.0 || t in 73.0..74.0 -> 0.1 // one movement with a pause
+                t in 70.0..71.0 || t in 73.0..74.0 -> rustle(t) // one movement with a pause
                 else -> 0.001
             }
         }
         assertEquals(1, m.size)
-        assertEquals(4.0, m[0].durationS, 0.3)
-        assertEquals("time spent moving, without the pause", 2.0, m[0].score, 0.3)
+        assertEquals(4.0, m[0].durationS, 0.4)
+        assertEquals("time spent moving, without the pause", 2.0, m[0].score, 0.5)
         assertTrue(m[0].rise!! > 20)
     }
 

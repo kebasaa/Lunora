@@ -24,7 +24,7 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 
 ## 1a. Alarm sound
 - [ ] The picker lists the phone's own alarms and ringtones. A tap plays a sound, another tap or leaving the page stops it.
-- [ ] Set an alarm 2 min ahead and lock the phone. It starts silent, rises without a jump, can be heard within about 10 s and is full after a minute.
+- [ ] Set an alarm 2 min ahead and lock the phone. It starts silent, rises without a jump, is still soft after 30 s and is full after a minute. Note when you first hear it; about 10 to 15 s is intended.
 - [ ] Set the phone's alarm volume to zero: the alarm screen warns, and the alarm can still be heard.
 - [ ] Choose an own file, reboot, don't unlock: the alarm rings with that file.
 
@@ -48,6 +48,16 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 - [ ] Snooze from the alarm screen, from the notification button, and by picking the phone up. Each snoozes, and the alarm rings again on time.
 - [ ] **Throughout the window and the snooze, the microphone keeps recording.** Check that the night's graph has no gap after the window starts. *(This was the main Android 14 risk; the fix is in `TrackingService.deliver`.)*
 - [ ] Stop. The mood prompt shows if it's enabled. The night opens in the journal with a quality score, graph and clips.
+
+## 2a. Quality of the analysis (0.2)
+- [ ] After updating from 0.1, older nights are analysed again by themselves: new phases, far fewer movements, quality scores recalculated.
+- [ ] Note roughly when you fell asleep, were awake and got up, and compare with the journal. A calm night has no awake time in between.
+- [ ] If breathing was hardly heard, the graph says "Estimated from movement only".
+- [ ] Clips: no loud hiss, voices sound natural, nothing starts or ends abruptly. No clip contains only background noise.
+- [ ] Snoring appears only if there really was some. Real snoring for a few minutes near the phone is found.
+- [ ] Two in bed, phone on your side: the journal may say that two people were heard. The other person getting up doesn't count as you being awake. Alone in bed, the line should not appear.
+- [ ] **Correct times:** choose a part of the night, mark it as asleep, then another as awake. Times, phases and quality change. "Re-analyse" keeps it. **Undo last correction** takes back one at a time.
+- [ ] Use a different charger and cable for one night, then export both nights. The `minute` events show the level and the battery current.
 
 ## 3. Motion-only night
 - [ ] Switch to the motion sensor. Start, then put the phone face down on the mattress. The service type is **specialUse** (API 34+).
@@ -90,5 +100,5 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 - [ ] Less than 500 MB free with sound detection on: the warning shows at start.
 
 ## 11. Export and import
-- [ ] Export the full zip with audio, erase all, then import it. Nights, notes and clips come back.
+- [ ] Export the full zip with audio, erase all, then import it. Nights, notes, clips and corrections come back.
 - [ ] Export CSV and open it in a spreadsheet.
