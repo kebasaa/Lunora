@@ -99,7 +99,8 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         val sounds = dao.soundEvents(id).map { SoundEvent(SoundClass.valueOf(it.cls), it.startMs, it.endMs, it.confidence.toDouble(), it.detector) }
         val breathing = events.filter { it.type == "breathing" }.map { e ->
             e.timeMs to BreathingRate.Estimate(e.value?.toDouble(), e.meta?.toDoubleOrNull() ?: 0.0)
-        }
+        }.let(BreathingRate::accept)
+        val breath = BreathingRate.summary(breathing)
         val timeline = LegacyTimeline.compute(
             movements, s.startMs, end, soundBased,
             talks = sounds.filter { it.cls == SoundClass.TALKING }.map { it.startMs to it.score }, upAt = s.firedAtMs,
@@ -109,13 +110,8 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         if (settings.sleepStages && soundBased && timeline.asleep.isNotEmpty()) {
             val n = HeuristicStager.epochCount(s.startMs, end)
             val awake = BooleanArray(n) { e -> timeline.isAwake(s.startMs + e * HeuristicStager.EPOCH_MS) }
-            val f = HeuristicStager.features(
-                s.startMs, end, movements,
-                breathing.map { (t, b) -> t to b.bpm?.takeIf { b.confidence >= BreathingRate.MIN_CONFIDENCE } },
-                sounds.filter { it.cls == SoundClass.SNORING }.map { it.startMs to it.endMs },
-                sounds.filter { it.cls == SoundClass.TALKING || it.cls == SoundClass.SLEEP_TALKING }.map { it.startMs to it.endMs },
-                events.filter { it.type == "noise5min" }.map { it.timeMs to (it.value ?: 0f).toDouble() },
-            )
+            val heard = breath != null && breath.trackedRatio >= BreathingRate.ENOUGH_TRACKED
+            val f = HeuristicStager.features(s.startMs, end, movements, if (heard) breathing else emptyList())
             val onset = ((timeline.asleep.first().first - s.startMs) / HeuristicStager.EPOCH_MS).toInt()
             segments = HeuristicStager.toSegments(HeuristicStager.stage(f, awake, onset), s.startMs, end)
             version = HeuristicStager.VERSION
@@ -124,7 +120,6 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         val sum = SleepSummary.of(segments, s.startMs, end)
 
         val snore = if (s.snoreDetection) SnoreEpisodes.compute(sounds.filter { it.cls == SoundClass.SNORING }) else null
-        val breath = BreathingRate.summary(breathing.map { it.second })
         val anchors = (listOf(s.startMs) + movements.map { it.timeMs } + listOf(end)).sorted()
         val flat = anchors.zipWithNext().sumOf { (a, b) -> if (b - a >= 85 * 60_000L) (b - a) / 60_000 else 0 }.toInt()
         val base = s.copy(

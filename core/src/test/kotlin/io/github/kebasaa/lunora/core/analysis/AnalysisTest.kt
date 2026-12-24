@@ -124,26 +124,59 @@ class TimelineTest {
 class StagerTest {
     private val h = 3_600_000L
 
+    private val start = 0L
+    private val end = 8 * h
+    private val n = HeuristicStager.epochCount(start, end)
+    private val awake = BooleanArray(n) { it < 40 || it >= n - 20 }
+
+    private fun stages(moves: List<Movement>, breathing: List<Pair<Long, Double?>> = emptyList()) =
+        HeuristicStager.stage(HeuristicStager.features(start, end, moves, breathing), awake, onsetEpoch = 40)
+
+    /** [perHour] movements at random times. */
+    private fun moves(perHour: Int, seed: Int): List<Movement> {
+        val r = Random(seed)
+        return (0 until perHour * 8).map { Movement(r.nextLong(start, end), r.nextDouble(1.0, 4.0)) }
+    }
+
+    private fun Array<Stage>.minutes(s: Stage) = count { it == s } / 2
+
     @Test fun constraintsHold() {
-        val start = 0L
-        val end = 8 * h
-        val n = HeuristicStager.epochCount(start, end)
-        val r = Random(5)
-        val moves = (0 until 200).map { Movement(r.nextLong(0, end), r.nextDouble(0.1, 2.0)) }
-        val breathing = (0 until n step 2).map { (it * 30_000L) to (14 + 3 * kotlin.math.sin(it / 7.0) * if (it % 400 < 100) 1.0 else 0.05) }
-        val f = HeuristicStager.features(start, end, moves, breathing)
-        val awake = BooleanArray(n) { it < 40 || it > n - 20 }
-        val st = HeuristicStager.stage(f, awake, onsetEpoch = 40)
-        assertEquals(n, st.size)
-        for (i in 0 until n) assertEquals("epoch $i", awake[i], st[i] == Stage.AWAKE)
-        for (i in 0 until 40 + 120) assertTrue(st[i] != Stage.REM)
-        for (i in n - 180 until n) assertTrue(st[i] != Stage.DEEP)
-        val segs = HeuristicStager.toSegments(st, start, end)
-        for (s in segs) if (s.stage == Stage.DEEP || s.stage == Stage.REM) assertTrue(s.durationMs >= 300_000)
-        val curve = StageGraph.curve(segs, moves, start, end)
-        assertEquals(n, curve.size)
-        assertTrue(curve.all { it in 0.0..3.0 })
-        assertEquals(3.0, curve.last(), 1e-9)
+        val moves = moves(8, 5)
+        val breathing = (0 until n).map { it * 30_000L to 14 + 3 * kotlin.math.sin(it / 7.0) * if (it % 400 < 100) 1.0 else 0.05 }
+        for (st in listOf(stages(moves), stages(moves, breathing), stages(emptyList()), stages(moves(40, 1)))) {
+            assertEquals(n, st.size)
+            for (i in 0 until n) assertEquals("epoch $i", awake[i], st[i] == Stage.AWAKE)
+            for (i in 0 until 40 + 120) assertTrue(st[i] != Stage.REM)
+            val segs = HeuristicStager.toSegments(st, start, end)
+            for (s in segs) if (s.stage == Stage.DEEP || s.stage == Stage.REM) assertTrue(s.durationMs >= 300_000)
+            val curve = StageGraph.curve(segs, moves, start, end)
+            assertEquals(n, curve.size)
+            assertTrue(curve.all { it in 0.0..3.0 })
+            assertEquals(3.0, curve.last(), 1e-9)
+        }
+    }
+
+    @Test fun withoutBreathingDeepSleepIsMostlyEarlyAndRemLate() {
+        val nights = (1..6).map { stages(moves(6, it)) }
+        fun share(s: Stage, epochs: IntRange) = nights.sumOf { st -> epochs.count { st[it] == s } }
+        assertTrue(share(Stage.DEEP, 0 until n / 2) > 2 * share(Stage.DEEP, n / 2 until n))
+        assertTrue(share(Stage.REM, n / 2 until n) > share(Stage.REM, 0 until n / 2))
+        for (st in nights) assertTrue("deep ${st.minutes(Stage.DEEP)} min", st.minutes(Stage.DEEP) in 15..200)
+    }
+
+    @Test fun aRestlessNightHasLittleDeepSleep() {
+        val calm = stages(moves(4, 3)).minutes(Stage.DEEP)
+        val restless = stages(moves(40, 3)).minutes(Stage.DEEP)
+        assertTrue("calm $calm restless $restless", restless < calm / 3)
+    }
+
+    @Test fun evenBreathingSpeaksForDeepSleep() {
+        val moves = moves(6, 2)
+        val r = Random(1)
+        val even = stages(moves, (0 until n).map { it * 30_000L to 14 + r.nextDouble(-0.3, 0.3) })
+        val uneven = stages(moves, (0 until n).map { it * 30_000L to 14 + r.nextDouble(-4.0, 4.0) })
+        assertTrue(even.minutes(Stage.DEEP) > uneven.minutes(Stage.DEEP))
+        assertTrue(even.minutes(Stage.REM) < uneven.minutes(Stage.REM))
     }
 
     @Test fun summaryLatencyUsesFiveMinuteRule() {

@@ -1,61 +1,51 @@
 package io.github.kebasaa.lunora.core.analysis
 
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Per-epoch features for the heuristic stager (04 §5.1). */
-class EpochFeatures(
-    val mov: DoubleArray,
-    val breathRate: DoubleArray,
-    val snore: DoubleArray,
-    val talk: BooleanArray,
-    val level: DoubleArray,
-)
+/** Per-epoch features for the heuristic stager (04 §5.1). [breathRate] is NaN where breathing wasn't heard. */
+class EpochFeatures(val mov: DoubleArray, val breathRate: DoubleArray)
 
-/** Lunora heuristic stager (04 §5). Produces awake/light/REM/deep per 30 s epoch. */
+/**
+ * Lunora heuristic stager (04 §5): awake/light/REM/deep per 30 s epoch.
+ *
+ * Every epoch gets a score for deep and for REM sleep; light sleep is 0. The scores come from how still the night is, how
+ * long sleep has lasted (deep sleep early, REM late), the 90 min sleep cycle and, where it was heard, how even
+ * breathing is. The phases are then the most plausible course through these scores, since each change costs something.
+ * Nothing forces a share of a phase onto a night: a restless one has little deep sleep.
+ */
 object HeuristicStager {
     const val EPOCH_MS = 30_000L
-    const val VERSION = "heuristic-stages-v1"
+    const val VERSION = "heuristic-stages-v2"
+
+    private const val PER_HOUR = 120
+    private const val CYCLE = 180
+    /** How much deep and REM sleep need to speak for them. Set with made-up nights, not fitted to a person. */
+    private const val DEEP_BASE = -2.5
+    private const val REM_BASE = -2.3
+    private const val MIN_RUN = 10
+    /** After so many awake epochs a new sleep cycle begins. */
+    private const val NEW_CYCLE_AFTER = 20
+    private const val NEVER = -1e9
+    private val STAGES = arrayOf(Stage.LIGHT, Stage.DEEP, Stage.REM)
+    /** Cost of changing from one of [STAGES] to another. */
+    private val CHANGE = arrayOf(doubleArrayOf(0.0, 4.0, 4.0), doubleArrayOf(4.0, 0.0, 8.0), doubleArrayOf(4.0, 8.0, 0.0))
 
     fun epochCount(start: Long, end: Long) = max(1, ((end - start + EPOCH_MS - 1) / EPOCH_MS).toInt())
 
-    /** Build features from raw streams. Breathing estimates are (timeMs, bpm?) at ~30 s cadence. */
-    fun features(
-        start: Long, end: Long,
-        movements: List<Movement>,
-        breathing: List<Pair<Long, Double?>> = emptyList(),
-        snores: List<Pair<Long, Long>> = emptyList(),
-        talks: List<Pair<Long, Long>> = emptyList(),
-        levels: List<Pair<Long, Double>> = emptyList(),
-    ): EpochFeatures {
+    /** Build features from raw streams. Breathing rates are (timeMs, bpm?) at ~30 s cadence. */
+    fun features(start: Long, end: Long, movements: List<Movement>, breathing: List<Pair<Long, Double?>> = emptyList()): EpochFeatures {
         val n = epochCount(start, end)
         fun idx(t: Long) = ((t - start) / EPOCH_MS).toInt().coerceIn(0, n - 1)
         val mov = DoubleArray(n)
         for (m in movements) mov[idx(m.timeMs)] += m.intensity
         val br = DoubleArray(n) { Double.NaN }
-        if (breathing.isNotEmpty()) for (i in 0 until n) {
-            val tc = start + i * EPOCH_MS + EPOCH_MS / 2
-            val near = breathing.minBy { kotlin.math.abs(it.first - tc) }
-            if (kotlin.math.abs(near.first - tc) <= 60_000) br[i] = near.second ?: Double.NaN
-        }
-        val snore = DoubleArray(n)
-        for ((a, b) in snores) {
-            var t = a
-            while (t < b) {
-                val i = idx(t)
-                val eEnd = start + (i + 1) * EPOCH_MS
-                val seg = min(b, eEnd) - t
-                snore[i] += seg.toDouble() / EPOCH_MS
-                t = max(eEnd, t + 1)
-            }
-        }
-        val talk = BooleanArray(n)
-        for ((a, b) in talks) for (i in idx(a)..idx(b)) talk[i] = true
-        val level = DoubleArray(n) { Double.NaN }
-        levels.groupBy { idx(it.first) }.forEach { (i, l) -> level[i] = l.map { it.second }.sorted()[l.size / 2] }
-        return EpochFeatures(mov, br, snore.map { min(it, 1.0) }.toDoubleArray(), talk, level)
+        for ((t, bpm) in breathing) if (bpm != null) br[idx(t)] = bpm
+        return EpochFeatures(mov, br)
     }
 
     fun gaussianSmooth(x: DoubleArray, sigma: Double): DoubleArray {
@@ -79,62 +69,95 @@ object HeuristicStager {
      */
     fun stage(f: EpochFeatures, awakeTimeline: BooleanArray, onsetEpoch: Int?): Array<Stage> {
         val n = f.mov.size
-        val p40 = percentile(f.mov, 0.4)
-        val tNightH = DoubleArray(n) { if (onsetEpoch == null) -1.0 else (it - onsetEpoch) * EPOCH_MS / 3_600_000.0 }
-        val breathVar = DoubleArray(n) { i ->
-            val w = (max(0, i - 10)..min(n - 1, i + 10)).map { f.breathRate[it] }.filter { !it.isNaN() }
-            if (w.size < 3) Double.NaN else {
-                val m = w.average(); sqrt(w.sumOf { (it - m) * (it - m) } / w.size) / m
-            }
-        }
-        // Length of the zero-movement run each epoch belongs to.
-        val stillRun = IntArray(n)
-        var i = 0
-        while (i < n) {
-            if (f.mov[i] != 0.0) { i++; continue }
-            var j = i
-            while (j < n && f.mov[j] == 0.0) j++
-            for (q in i until j) stillRun[q] = j - i
-            i = j
-        }
-        val out = Array(n) { Stage.LIGHT }
-        var lastRemStart = Int.MIN_VALUE / 2
-        val epochsPerHour = (3_600_000 / EPOCH_MS).toInt()
+        val out = Array(n) { Stage.AWAKE }
+        if (onsetEpoch == null) return out
+        val awake = BooleanArray(n) { awakeTimeline.getOrElse(it) { true } }
+        val still = stillMinutes(f.mov, awake)
+        val restless = gaussianSmooth(DoubleArray(n) { min(f.mov[it], 5.0) }, 4.0)
+        val deep = DoubleArray(n)
+        val rem = DoubleArray(n)
+        var cycleStart = onsetEpoch
+        var awakeFor = 0
         for (e in 0 until n) {
-            val awake = awakeTimeline.getOrElse(e) { true }
-            out[e] = when {
-                awake -> Stage.AWAKE
-                stillRun[e] >= 6 && !breathVar[e].isNaN() && breathVar[e] < 0.06 && tNightH[e] in 0.0..4.5 -> Stage.DEEP
-                f.mov[e] <= p40 && !breathVar[e].isNaN() && breathVar[e] >= 0.10 && f.snore[e] == 0.0 &&
-                    tNightH[e] >= 1.0 && (e - lastRemStart >= epochsPerHour || (e > 0 && out[e - 1] == Stage.REM)) -> {
-                    if (e == 0 || out[e - 1] != Stage.REM) lastRemStart = e
-                    Stage.REM
-                }
-                else -> Stage.LIGHT
-            }
+            if (awake[e]) { awakeFor++; continue }
+            if (awakeFor >= NEW_CYCLE_AFTER) cycleStart = e
+            awakeFor = 0
+            val hours = (e - onsetEpoch).toDouble() / PER_HOUR
+            val cycle = (e - cycleStart).toDouble() / CYCLE
+            val calm = min(0.7, still[e] / (still[e] + 8))
+            val rest = 1 - exp(-restless[e] / 0.5)
+            val early = ((5 - hours) / 4).coerceIn(0.0, 1.0)
+            val late = ((hours - 1) / 5).coerceIn(0.0, 1.0)
+            val even = evenBreathing(f.breathRate, e)
+            deep[e] = DEEP_BASE + 2 * calm + 1.5 * early + 1.5 * cos(2 * PI * (cycle - 0.4)) - 3 * rest + 1.2 * even
+            rem[e] = if (hours < 1) NEVER else
+                REM_BASE + 0.8 * calm + 1.8 * late + 1.6 * cos(2 * PI * (cycle - 0.9)) - 1.5 * rest - 1.2 * even
         }
-        return constrain(majority(out), onsetEpoch)
-    }
-
-    private fun majority(s: Array<Stage>): Array<Stage> = Array(s.size) { i ->
-        val w = (max(0, i - 2)..min(s.size - 1, i + 2)).map { s[it] }
-        val best = w.groupingBy { it }.eachCount().maxBy { it.value }
-        if (best.value >= 3) best.key else s[i]
-    }
-
-    private fun constrain(s: Array<Stage>, onset: Int?): Array<Stage> {
-        val n = s.size
-        if (onset != null) for (q in 0 until min(n, onset + 120)) if (s[q] == Stage.REM) s[q] = Stage.LIGHT
-        for (q in max(0, n - 180) until n) if (s[q] == Stage.DEEP) s[q] = Stage.LIGHT
-        // Minimum durations: deep and REM runs shorter than 5 min become light.
         var i = 0
         while (i < n) {
+            if (awake[i]) { i++; continue }
             var j = i
-            while (j < n && s[j] == s[i]) j++
-            if ((s[i] == Stage.DEEP || s[i] == Stage.REM) && j - i < 10) for (q in i until j) s[q] = Stage.LIGHT
+            while (j < n && !awake[j]) j++
+            course(deep, rem, i, j, out)
             i = j
         }
-        return s
+        dropShortRuns(out)
+        return out
+    }
+
+    /** Minutes without movement around each epoch, 0 if it has movement. */
+    private fun stillMinutes(mov: DoubleArray, awake: BooleanArray): DoubleArray {
+        val out = DoubleArray(mov.size)
+        var i = 0
+        while (i < mov.size) {
+            if (mov[i] > 0 || awake[i]) { i++; continue }
+            var j = i
+            while (j < mov.size && mov[j] <= 0 && !awake[j]) j++
+            for (q in i until j) out[q] = (j - i) / 2.0
+            i = j
+        }
+        return out
+    }
+
+    /** 1 = very even breathing in the minutes around [e], as in deep sleep; -1 = uneven, as in REM; 0 = in between or not heard. */
+    private fun evenBreathing(rate: DoubleArray, e: Int): Double {
+        val w = (max(0, e - 10)..min(rate.size - 1, e + 10)).map { rate[it] }.filter { !it.isNaN() }
+        if (w.size < 5) return 0.0
+        val m = w.average()
+        val variation = sqrt(w.sumOf { (it - m) * (it - m) } / w.size) / m
+        return ((0.10 - variation) / 0.05).coerceIn(-1.0, 1.0)
+    }
+
+    /** Most plausible course of light, deep and REM sleep from epoch [from] until [to] (Viterbi). Sleep starts light. */
+    private fun course(deep: DoubleArray, rem: DoubleArray, from: Int, to: Int, out: Array<Stage>) {
+        fun score(e: Int, s: Int) = when (s) { 1 -> deep[e]; 2 -> rem[e]; else -> 0.0 }
+        val before = Array(to - from) { IntArray(STAGES.size) }
+        var best = DoubleArray(STAGES.size) { score(from, it) - CHANGE[0][it] }
+        for (e in from + 1 until to) {
+            val last = best
+            best = DoubleArray(STAGES.size) { s ->
+                val p = STAGES.indices.maxBy { last[it] - CHANGE[it][s] }
+                before[e - from][s] = p
+                last[p] - CHANGE[p][s] + score(e, s)
+            }
+        }
+        var s = STAGES.indices.maxBy { best[it] }
+        for (e in to - 1 downTo from) {
+            out[e] = STAGES[s]
+            s = before[e - from][s]
+        }
+    }
+
+    /** Deep and REM sleep of less than 5 min become light. */
+    private fun dropShortRuns(s: Array<Stage>) {
+        var i = 0
+        while (i < s.size) {
+            val stage = s[i]
+            var j = i
+            while (j < s.size && s[j] == stage) j++
+            if ((stage == Stage.DEEP || stage == Stage.REM) && j - i < MIN_RUN) for (q in i until j) s[q] = Stage.LIGHT
+            i = j
+        }
     }
 
     fun toSegments(stages: Array<Stage>, start: Long, end: Long): List<Segment> {

@@ -1,65 +1,103 @@
 package io.github.kebasaa.lunora.core.audio
 
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
-/** DSP breathing-rate estimator (03 §6.3), at event-frame resolution. */
+/**
+ * Breathing rate from the loudness of the breathing band (03 §6.3), at event-frame resolution.
+ *
+ * Breathing is a rhythm: the sound is alike one and two breaths later, and differs half a breath and one and a half
+ * breaths later. A period only counts as far as both hold, so noise, slow drifts and single sounds give next to nothing.
+ */
 object BreathingRate {
+    /** [confidence] 0..1. Random noise stays well below [MIN_CONFIDENCE]. */
     data class Estimate(val bpm: Double?, val confidence: Double)
 
     const val MIN_CONFIDENCE = 0.3
+    /** Share of the night in which breathing must be heard before the sleep phases use it. */
+    const val ENOUGH_TRACKED = 0.2
+
+    private const val SHORTEST_S = 1.5
+    private const val LONGEST_S = 10.0
+    private const val NEIGHBOUR_MS = 150_000L
+    private const val NEIGHBOURS = 3
+    private const val AGREE = 0.12
 
     /**
-     * [env] is the breath-band envelope for the last 60 s (one value per frame of [frameS] seconds),
+     * [env] is the level of the breathing band in dB for the last 60 s (one value per frame of [frameS] seconds),
      * [movementFraction] the share of frames with movement.
      */
     fun estimate(env: DoubleArray, frameS: Double = MelFrontEnd.EVENT_FRAME_SECONDS, movementFraction: Double = 0.0): Estimate {
-        if (movementFraction > 0.3 || env.size < 10) return Estimate(null, 0.0)
-        val win = max(1, (5.0 / frameS).toInt())
-        // Detrend: subtract a centred 5 s moving average.
-        val x = DoubleArray(env.size) { i ->
-            val lo = max(0, i - win / 2); val hi = minOf(env.size - 1, i + win / 2)
-            var s = 0.0
-            for (k in lo..hi) s += env[k]
-            env[i] - s / (hi - lo + 1)
-        }
-        val minLag = (1.5 / frameS).toInt().coerceAtLeast(1)
-        val maxLag = (10.0 / frameS).toInt().coerceAtMost(x.size - 2)
-        if (maxLag <= minLag + 1) return Estimate(null, 0.0)
+        val none = Estimate(null, 0.0)
+        val minLag = (SHORTEST_S / frameS).toInt()
+        val maxLag = (LONGEST_S / frameS).toInt()
+        val n = env.size
+        // Two breaths of the longest period must fit in twice.
+        if (movementFraction > 0.3 || minLag < 4 || n < 3 * maxLag) return none
+        val x = prepare(env)
         var r0 = 0.0
         for (v in x) r0 += v * v
-        if (r0 <= 1e-12) return Estimate(null, 0.0)
-        val r = DoubleArray(maxLag + 2)
-        for (lag in minLag - 1..maxLag + 1) {
-            if (lag < 1 || lag >= x.size) continue
+        if (r0 <= 1e-9 * n) return none
+        val r = DoubleArray(2 * maxLag + 3) { lag ->
             var s = 0.0
-            for (i in 0 until x.size - lag) s += x[i] * x[i + lag]
-            r[lag] = s / r0 * x.size / (x.size - lag)
+            for (i in 0 until n - lag) s += x[i] * x[i + lag]
+            s / r0 * n / (n - lag)
         }
-        // Take the first local maximum close to the global one, so multiples of the period don't win.
+        fun at(lag: Double): Double { val i = lag.toInt(); val f = lag - i; return r[i] * (1 - f) + r[i + 1] * f }
+        val score = DoubleArray(maxLag + 2) { lag ->
+            if (lag < minLag - 1) 0.0
+            else min(r[lag] - at(lag / 2.0), at(min(2.0 * lag, 2.0 * maxLag + 1)) - at(1.5 * lag)) / 2
+        }
         var top = minLag
-        for (lag in minLag..maxLag) if (r[lag] > r[top]) top = lag
-        var best = top
-        for (lag in minLag..maxLag) {
-            if (r[lag] >= 0.9 * r[top] && r[lag] >= r[lag - 1] && r[lag] >= r[lag + 1]) { best = lag; break }
-        }
-        // Parabolic interpolation around the peak.
-        val a = r[best - 1]; val b = r[best]; val c = r[best + 1]
+        for (lag in minLag..maxLag) if (score[lag] > score[top]) top = lag
+        if (score[top] <= 0) return none
+        // The first peak that is about as good as the best one: three breaths are not one long breath.
+        val best = (minLag..top).firstOrNull { score[it] >= 0.85 * score[top] && score[it] >= score[it - 1] && score[it] >= score[it + 1] } ?: top
+        val a = score[best - 1]; val b = score[best]; val c = score[best + 1]
         val den = a - 2 * b + c
-        val shift = if (den != 0.0) (0.5 * (a - c) / den).coerceIn(-0.5, 0.5) else 0.0
-        val tau = (best + shift) * frameS
-        val bpm = 60.0 / tau
-        val conf = b.coerceIn(0.0, 1.0)
-        if (bpm < 6 || bpm > 40) return Estimate(null, conf)
-        return Estimate(bpm, conf)
+        val shift = if (den < 0) (0.5 * (a - c) / den).coerceIn(-0.5, 0.5) else 0.0
+        return Estimate(60 / ((best + shift) * frameS), (b * 1.2).coerceIn(0.0, 1.0))
+    }
+
+    /** Without its trend, without single loud sounds, and lightly smoothed. */
+    private fun prepare(env: DoubleArray): DoubleArray {
+        val n = env.size
+        val mean = env.average()
+        val mid = (n - 1) / 2.0
+        var st = 0.0; var tt = 0.0
+        for (i in 0 until n) { st += (i - mid) * (env[i] - mean); tt += (i - mid) * (i - mid) }
+        val x = DoubleArray(n) { env[it] - mean - (it - mid) * st / tt }
+        val typical = x.sorted()[n / 2]
+        val limit = 3 * 1.4826 * x.map { abs(it - typical) }.sorted()[n / 2]
+        for (i in 0 until n) x[i] = (x[i] - typical).coerceIn(-limit, limit)
+        val y = DoubleArray(n) { (x[max(0, it - 1)] + x[it] + x[min(n - 1, it + 1)]) / 3 }
+        val m = y.average()
+        for (i in 0 until n) y[i] -= m
+        return y
+    }
+
+    /** The rates to believe, null elsewhere: clear by themselves, and several estimates within minutes agree. */
+    fun accept(estimates: List<Pair<Long, Estimate>>): List<Pair<Long, Double?>> {
+        val clear = estimates.map { (t, e) -> t to e.bpm?.takeIf { e.confidence >= MIN_CONFIDENCE } }
+        return clear.mapIndexed { i, (t, bpm) ->
+            fun agrees(k: Int): Boolean { val o = clear[k].second; return o != null && bpm != null && abs(o / bpm - 1) <= AGREE }
+            var found = 0
+            var k = i - 1
+            while (k >= 0 && t - clear[k].first <= NEIGHBOUR_MS) { if (agrees(k)) found++; k-- }
+            k = i + 1
+            while (k < clear.size && clear[k].first - t <= NEIGHBOUR_MS) { if (agrees(k)) found++; k++ }
+            t to bpm?.takeIf { found >= NEIGHBOURS }
+        }
     }
 
     data class Summary(val medianBpm: Double, val trackedRatio: Double)
 
-    fun summary(estimates: List<Estimate>): Summary? {
-        if (estimates.isEmpty()) return null
-        val ok = estimates.filter { it.bpm != null && it.confidence >= MIN_CONFIDENCE }.map { it.bpm!! }
+    /** Of a night's [accepted] rates. */
+    fun summary(accepted: List<Pair<Long, Double?>>): Summary? {
+        val ok = accepted.mapNotNull { it.second }
         val m = median(ok) ?: return null
-        return Summary(m, ok.size.toDouble() / estimates.size)
+        return Summary(m, ok.size.toDouble() / accepted.size)
     }
 }
 

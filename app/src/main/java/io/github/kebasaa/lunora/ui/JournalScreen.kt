@@ -91,6 +91,7 @@ import io.github.kebasaa.lunora.core.analysis.Movement
 import io.github.kebasaa.lunora.core.analysis.Segment
 import io.github.kebasaa.lunora.core.analysis.Stage
 import io.github.kebasaa.lunora.core.analysis.StageGraph
+import io.github.kebasaa.lunora.core.audio.BreathingRate
 import io.github.kebasaa.lunora.core.metrics.Metrics
 import io.github.kebasaa.lunora.data.ClipEntity
 import io.github.kebasaa.lunora.data.SessionEntity
@@ -268,7 +269,11 @@ private fun NightDetails(s: SessionEntity, onDeleted: () -> Unit) {
             if (s.alarmFailed) Text("The alarm did not ring this night.", color = MaterialTheme.colorScheme.error)
         }
         val staged = segments.any { it.stage in setOf(Stage.REM, Stage.DEEP, Stage.LIGHT) }
-        if (segments.isNotEmpty() || movements.isNotEmpty()) Section(if (staged) "Sleep stages (estimate)" else "Night") { NightGraph(s, segments, movements, clips) }
+        if (segments.isNotEmpty() || movements.isNotEmpty()) Section(if (staged) "Sleep stages (estimate)" else "Night") {
+            NightGraph(s, segments, movements, clips)
+            if (staged && (s.breathingTrackedRatio ?: 0f) < BreathingRate.ENOUGH_TRACKED)
+                Text("Estimated from movement only, because your breathing couldn't be heard for long enough.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         StatGrid(listOfNotNull(
             Stat(Icons.Filled.Bedtime, "Went to bed", fmtClock(c, s.startMs, s.timeZone)),
             Stat(Icons.Filled.Alarm, "Woke up", s.endMs?.let { fmtClock(c, it, s.timeZone) } ?: "–"),

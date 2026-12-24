@@ -176,18 +176,50 @@ class BreathingTest {
         assertTrue(e.confidence > 0.6)
     }
 
+    /** A minute of breaths at [bpm], each a little different, in noise. */
+    private fun breaths(bpm: Double, r: Random): DoubleArray {
+        var phase = r.nextDouble()
+        var speed = 1.0
+        return DoubleArray(647) { i ->
+            if (i % 40 == 0) speed = 1 + r.nextDouble(-0.08, 0.08)
+            phase += bpm / 60 * fs * speed
+            3 * maxOf(0.0, sin(2 * PI * phase)) + r.nextDouble(-1.0, 1.0)
+        }
+    }
+
+    @Test fun breathingInNoiseIsFound() {
+        val r = Random(4)
+        for (bpm in 12..18) {
+            val found = (0 until 10).map { BreathingRate.estimate(breaths(bpm.toDouble(), r)) }
+                .count { it.confidence >= BreathingRate.MIN_CONFIDENCE && abs(it.bpm!! / bpm - 1) < 0.1 }
+            assertTrue("$bpm/min found $found of 10 times", found >= 8)
+        }
+    }
+
     @Test fun noiseHasLowConfidence() {
         val r = Random(3)
-        val e = BreathingRate.estimate(DoubleArray(647) { r.nextDouble() })
-        assertTrue(e.bpm == null || e.confidence < 0.3)
+        fun clear(env: () -> DoubleArray) = (0 until 300).count { BreathingRate.estimate(env()).confidence >= BreathingRate.MIN_CONFIDENCE }
+        assertEquals(0, clear { DoubleArray(647) { r.nextDouble() } })
+        // Noise that wanders slowly, and noise on a background that gets louder or jumps.
+        assertTrue(clear { var v = 0.0; DoubleArray(647) { v = 0.9 * v + r.nextDouble(-1.0, 1.0); v } } <= 6)
+        assertEquals(0, clear { DoubleArray(647) { it * 0.01 + r.nextDouble() } })
+        assertEquals(0, clear { DoubleArray(647) { (if (it > 300) 6 else 0) + r.nextDouble() } })
+    }
+
+    @Test fun aSingleClearEstimateIsNotBelieved() {
+        fun night(vararg bpm: Double) = bpm.mapIndexed { i, b -> i * 30_000L to BreathingRate.Estimate(b, 0.5) }
+        assertTrue(BreathingRate.accept(night(8.0, 14.0, 30.0, 20.0, 11.0)).all { it.second == null })
+        assertEquals(listOf(14.0, 14.5, null, 14.2, 13.8), BreathingRate.accept(night(14.0, 14.5, 30.0, 14.2, 13.8)).map { it.second })
+        assertTrue(BreathingRate.accept(night(14.0, 14.0, 14.0, 14.0).map { (t, e) -> t to e.copy(confidence = 0.2) }).all { it.second == null })
+        assertNull(BreathingRate.summary(BreathingRate.accept(night(8.0, 14.0))))
     }
 
     @Test fun movementBlocksEstimate() {
         assertNull(BreathingRate.estimate(DoubleArray(647) { sin(it * 0.1) }, movementFraction = 0.5).bpm)
     }
 
-    @Test fun summaryRejectsLowConfidence() {
-        val s = BreathingRate.summary(listOf(BreathingRate.Estimate(12.0, 0.8), BreathingRate.Estimate(14.0, 0.9), BreathingRate.Estimate(30.0, 0.1)))!!
+    @Test fun summaryOfAcceptedRates() {
+        val s = BreathingRate.summary(listOf(0L to 12.0, 30_000L to 14.0, 60_000L to null))!!
         assertEquals(13.0, s.medianBpm, 1e-9)
         assertEquals(2.0 / 3, s.trackedRatio, 1e-9)
     }
