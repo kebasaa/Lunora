@@ -43,6 +43,7 @@ import io.github.kebasaa.lunora.core.audio.BreathingRate
 import io.github.kebasaa.lunora.core.audio.ClipAudio
 import io.github.kebasaa.lunora.core.audio.ClipFilter
 import io.github.kebasaa.lunora.core.audio.LevelStats
+import io.github.kebasaa.lunora.core.audio.MinuteStats
 import io.github.kebasaa.lunora.core.audio.NightPipeline
 import io.github.kebasaa.lunora.core.audio.PipelineListener
 import io.github.kebasaa.lunora.core.audio.SoundClass
@@ -547,6 +548,13 @@ class TrackingService : Service() {
         override fun onLevel(db: Float) { app.tracking.heard(db) }
         override fun onLevelBlock(b: LevelStats.Block) {
             scope.launch { event(b.endMs, "noise5min", value = b.median.toFloat(), meta = b.loud.toString()) }
+        }
+        override fun onMinute(m: MinuteStats) {
+            scope.launch {
+                val meta = String.format(Locale.ROOT, "{\"high\":%.1f,\"breath\":%.2f,\"move\":%.1f,\"plugged\":%b,\"uA\":%s}",
+                    m.highLevel, m.breathing, m.movement, Power.plugged(this@TrackingService), Power.current(this@TrackingService)?.toString() ?: "null")
+                event(m.startMs, "minute", value = m.level.toFloat(), meta = meta)
+            }
         }
         override fun onBreathing(timeMs: Long, estimate: BreathingRate.Estimate) {
             scope.launch { event(timeMs, "breathing", value = estimate.bpm?.toFloat(), meta = estimate.confidence.toString()) }

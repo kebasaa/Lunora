@@ -11,12 +11,20 @@ fun interface ChunkClassifier {
     fun classify(audio: FloatArray, frames: Int): Map<SoundClass, DoubleArray>
 }
 
+/**
+ * One minute in numbers: usual [level] (dB), level of high frequencies ([highLevel], dB, only comparable within a night),
+ * how clearly [breathing] was heard (0..1) and the seconds with [movement].
+ */
+data class MinuteStats(val startMs: Long, val level: Double, val highLevel: Double, val breathing: Double, val movement: Double)
+
 interface PipelineListener {
     fun onMovement(e: MovementEvent, sound: SoundEvent) {}
     fun onSoundEvent(e: SoundEvent) {}
     /** Loudest level of the last 93 ms, for the live display. */
     fun onLevel(db: Float) {}
     fun onLevelBlock(b: LevelStats.Block) {}
+    /** Once a minute: numbers for later tuning, no audio. */
+    fun onMinute(m: MinuteStats) {}
     fun onBreathing(timeMs: Long, estimate: BreathingRate.Estimate) {}
     fun onHealth(state: AudioHealth.State, sinceMs: Long?) {}
     fun onClip(event: SoundEvent, rule: String, audio: FloatArray, onsetOffsetMs: Long) {}
@@ -67,6 +75,8 @@ class NightPipeline(
     private val breathEnv = DspDetector.Ring(BREATH_WINDOW)
     private val moveHist = DspDetector.Ring(BREATH_WINDOW)
     private var sinceBreath = 0
+    private val minuteLevel = DspDetector.Ring(BREATH_WINDOW)
+    private val minuteHigh = DspDetector.Ring(BREATH_WINDOW)
     private val recentSpl = DspDetector.Ring(DspDetector.WINDOW_60S)
 
     private val pendingClips = ArrayList<Pair<SoundEvent, String>>()
@@ -120,6 +130,16 @@ class NightPipeline(
             val t = eventFrameMs(eventFrameIndex)
             breathing += t to est
             listener.onBreathing(t, est)
+        }
+        minuteLevel.add(o.level)
+        minuteHigh.add(o.highLevel)
+        if (eventFrameIndex % BREATH_WINDOW == 0L) {
+            val start = eventFrameMs(eventFrameIndex - BREATH_WINDOW)
+            listener.onMinute(MinuteStats(
+                start, minuteLevel.percentile(0.5), minuteHigh.percentile(0.5),
+                breathing.takeLast(2).filter { it.first > start }.maxOfOrNull { it.second.confidence } ?: 0.0,
+                moveHist.toArray().count { it > 0.5 } * MelFrontEnd.EVENT_FRAME_SECONDS,
+            ))
         }
         if (chunkFrame == frames) closeChunk(frames)
     }

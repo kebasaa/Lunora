@@ -300,6 +300,23 @@ class NightPipelineTest {
 
     @Test fun noiseAloneIsNoMovement() = assertEquals(0, movements(150) { 0.001 }.size)
 
+    @Test fun everyMinuteIsSummedUp() {
+        val minutes = ArrayList<MinuteStats>()
+        val pipe = NightPipeline(0, 7.19, object : PipelineListener { override fun onMinute(m: MinuteStats) { minutes += m } }, clipsAllowed = { false })
+        val r = Random(2)
+        for (f in 0 until 1_850) {
+            val amp = if (f in 700 until 720) 0.1 else if (f < 1_250) 0.001 else 0.004
+            pipe.frame(FloatArray(4410) { (r.nextDouble(-1.0, 1.0) * amp).toFloat() }, 4410, f * 100L, f * 100L + 100)
+        }
+        pipe.finish(185_000)
+        assertEquals(3, minutes.size)
+        assertEquals(60_000.0, (minutes[1].startMs - minutes[0].startMs).toDouble(), 200.0)
+        assertEquals(12.0, minutes[2].level - minutes[0].level, 2.0)
+        assertEquals(12.0, minutes[2].highLevel - minutes[0].highLevel, 2.0)
+        assertEquals(0.0, minutes[0].movement, 0.0)
+        assertEquals(2.0, minutes[1].movement, 0.4)
+    }
+
     @Test fun aNewBackgroundIsNoMovement() {
         assertEquals(0, movements(150) { t -> if (t < 60) 0.001 else 0.004 }.size)
         assertEquals(0, movements(150) { t -> if (t < 60) 0.004 else 0.001 }.size)

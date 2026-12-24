@@ -38,6 +38,10 @@ object Power {
     fun level(c: Context): Int? =
         c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
 
+    /** Current into (or out of) the battery as the phone reports it, normally in µA, or null. */
+    fun current(c: Context): Int? =
+        c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW).takeIf { it != Int.MIN_VALUE }
+
     /** Not enough left for a night of tracking, and nothing charging it. */
     fun low(c: Context) = level(c)?.let { it < LOW } == true && !plugged(c)
 }

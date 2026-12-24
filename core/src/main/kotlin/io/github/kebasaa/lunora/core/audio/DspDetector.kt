@@ -21,11 +21,12 @@ class DspDetector {
      * [rise]: dB above the typical level between 1.2 and 16 kHz, where rustling shows. [voiceRise]: the same for
      * 0.1 to 2 kHz, where snoring and voices are. [breathEnv]: mean level (dB) from 150 Hz to 2 kHz, every band with the same weight.
      * [excess] and [excessHigh]: energy above the background from 0.5 to 16 kHz, and the part of it above 4 kHz.
+     * [highLevel]: mean level (dB) from 4 to 16 kHz, where electrical noise shows.
      * [jumpFrames]: normally 0; otherwise the background has changed for good, and this many frames belong to the change.
      */
     class Output(
         val movement: Double, val snore: Double, val breathEnv: Double, val lowBand: Double, val level: Double,
-        val rise: Double, val voiceRise: Double, val excess: Double, val excessHigh: Double, val jumpFrames: Int,
+        val rise: Double, val voiceRise: Double, val excess: Double, val excessHigh: Double, val highLevel: Double, val jumpFrames: Int,
     )
 
     private val wide = MelFrontEnd.bandsBetween(1_200.0, 16_000.0)
@@ -94,7 +95,7 @@ class DspDetector {
         }
         val out = Output(
             movement, sigmoid((lowRatio - 0.6) / 0.1) * periodicity, breath.sumOf { db[it] } / breath.count(), lowRatio, maxSpl,
-            rise, riseIn(voice), ex, exHigh, if (closed % JUMP_CHECK_EVERY == 0L && jumped()) JUMP_FRAMES + JUMP_CHECK_EVERY else 0,
+            rise, riseIn(voice), ex, exHigh, high.sumOf { db[it] } / high.count(), if (closed % JUMP_CHECK_EVERY == 0L && jumped()) JUMP_FRAMES + JUMP_CHECK_EVERY else 0,
         )
         if (out.jumpFrames > 0) adoptNewBackground()
         melCount = 0; maxSpl = 0.0
