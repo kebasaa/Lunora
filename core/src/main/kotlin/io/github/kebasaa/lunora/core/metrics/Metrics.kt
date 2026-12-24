@@ -41,6 +41,8 @@ data class NightRecord(
     val efficiency: Double? = null,
     val weatherType: String? = null,
     val city: String? = null,
+    /** Time the user marked as awake although Lunora took it for sleep. */
+    val correctedAwakeS: Int = 0,
 ) {
     val timeInBedS: Int get() = ((endMs - startMs) / 1000).toInt()
     val valid: Boolean get() = timeInBedS >= 900
@@ -162,7 +164,7 @@ object Metrics {
         var b = baseline
         var sq: Double? = null
         if (mph != null && n.valid) {
-            sq = blend(sleepQuality(mph, b, n.timeInBedS), b.n, history, n.timeInBedS)
+            sq = blend(sleepQuality(mph, b, n.timeInBedS - n.correctedAwakeS), b.n, history, n.timeInBedS)
             if (!alreadyCounted) b = b.add(mph)
         }
         val inputs = "{\"mph\":${mph ?: "null"},\"n\":${baseline.n},\"mean\":${baseline.mean},\"std\":${baseline.std},\"movements\":$movementCount}"

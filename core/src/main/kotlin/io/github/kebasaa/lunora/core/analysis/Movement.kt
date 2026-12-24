@@ -10,9 +10,15 @@ import kotlin.math.sqrt
 @Serializable
 enum class MovementSource { MIC, ACCEL }
 
-/** A stored movement (one per 60 s window for the accelerometer, one per sound event for the microphone). */
+/**
+ * A stored movement (one per 60 s window for the accelerometer, one per sound event for the microphone). [rise] and
+ * [highShare] say how loud and how bright a heard one was, see SoundEvent; nights of version 0.1 don't have them.
+ */
 @Serializable
-data class Movement(val timeMs: Long, val intensity: Double, val delayed: Boolean = false, val source: MovementSource = MovementSource.MIC)
+data class Movement(
+    val timeMs: Long, val intensity: Double, val delayed: Boolean = false, val source: MovementSource = MovementSource.MIC,
+    val rise: Double? = null, val highShare: Double? = null,
+)
 
 /**
  * Accelerometer movement detector (04 §1.2). Feed samples in g at 40 Hz. Emits live events for the smart alarm

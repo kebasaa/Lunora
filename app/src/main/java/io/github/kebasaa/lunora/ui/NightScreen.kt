@@ -113,7 +113,7 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
                 when {
                     !tip -> "You can turn the screen off"
                     live.source == "accelerometer" -> "Keep the phone face down on the mattress"
-                    else -> "Leave the phone face up near the bed"
+                    else -> "Leave the phone face up on your side of the bed"
                 },
                 Modifier.padding(top = 6.dp), color = soft, textAlign = TextAlign.Center,
             )

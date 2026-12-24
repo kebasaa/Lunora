@@ -18,6 +18,12 @@ class QualityTest {
         assertEquals(4, r.newBaseline.n)
     }
 
+    @Test fun timeMarkedAsAwakeLowersTheScore() {
+        val r = Metrics.compute(night(9.0), emptyList(), 20, usual, emptyList())
+        val c = Metrics.compute(night(9.0).copy(correctedAwakeS = 3600), emptyList(), 20, usual, emptyList())
+        assertEquals(r.sleepQuality!! * 7 / 8, c.sleepQuality!!, 1e-9)
+    }
+
     @Test fun analysingAgainDoesNotCountTwice() {
         val r = Metrics.compute(night(9.0), emptyList(), 20, usual, emptyList(), alreadyCounted = true)
         assertNotNull(r.sleepQuality)

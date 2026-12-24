@@ -36,6 +36,11 @@ object LegacyTimeline {
     /** Awake in the night: [active] of [minutes] minutes, each with at least [seconds] s of movement. */
     private class AwakeRule(val minutes: Int, val active: Int, val seconds: Double)
     private val NORMAL = AwakeRule(5, 4, 1.0)
+    /** With two people in bed one hears more movement, so it takes more and longer. */
+    private val TWO_PEOPLE = AwakeRule(10, 8, 3.0)
+
+    /** What the user said about a part of the night. */
+    data class Correction(val startMs: Long, val endMs: Long, val asleep: Boolean)
 
     /** [awake] has one value per minute since the start of the night. */
     class Result(val awake: BooleanArray, private val start: Long, private val end: Long) {
@@ -51,6 +56,15 @@ object LegacyTimeline {
         }
 
         fun isAwake(t: Long): Boolean = awake[((t - start) / MINUTE_MS).toInt().coerceIn(0, awake.size - 1)]
+
+        /** With the user's corrections, the last one winning where they overlap. */
+        fun corrected(corrections: List<Correction>): Result {
+            if (corrections.isEmpty()) return this
+            val a = awake.copyOf()
+            fun minute(t: Long) = ((t - start).toDouble() / MINUTE_MS).roundToInt().coerceIn(0, a.size)
+            for (c in corrections) for (i in minute(c.startMs) until minute(c.endMs)) a[i] = !c.asleep
+            return Result(a, start, end)
+        }
 
         /** Segments covering the session: asleep and awake. */
         fun segments(): List<Segment> {
@@ -73,11 +87,11 @@ object LegacyTimeline {
 
     /**
      * [talks] are (time, seconds) of speech. [upAt] is when the alarm rang first: from then on nothing is analysed,
-     * and the night is over.
+     * and the night is over. [twoPeople]: the movements come from two people, already weighted by [TwoSleepers].
      */
     fun compute(
         movements: List<Movement>, start: Long, end: Long, soundBased: Boolean,
-        talks: List<Pair<Long, Double>> = emptyList(), upAt: Long? = null,
+        talks: List<Pair<Long, Double>> = emptyList(), upAt: Long? = null, twoPeople: Boolean = false,
     ): Result {
         val n = max(1, ((end - start + MINUTE_MS - 1) / MINUTE_MS).toInt())
         fun minute(t: Long) = ((t - start) / MINUTE_MS).toInt()
@@ -87,8 +101,11 @@ object LegacyTimeline {
             // The motion sensor stores one movement per minute, and all of them are real.
             if (m.timeMs >= start && i < n) active[i] += if (!soundBased || m.source == MovementSource.ACCEL) FELT_SECONDS else m.intensity
         }
-        for ((t, s) in talks) { val i = minute(t); if (t >= start && i < n) active[i] += s }
-        val stirring = BooleanArray(n) { active[it] >= STRONG }
+        val talking = DoubleArray(n)
+        for ((t, s) in talks) { val i = minute(t); if (t >= start && i < n) talking[i] += s }
+        val stirring = BooleanArray(n) { active[it] + talking[it] >= STRONG }
+        // Who talks isn't known, so during the night it only counts for one person alone.
+        if (!twoPeople) for (i in 0 until n) active[i] += talking[i]
         fun busy(from: Int, to: Int) = (max(0, from)..min(n - 1, to)).count { stirring[it] }
 
         val awake = BooleanArray(n) { true }
@@ -98,7 +115,7 @@ object LegacyTimeline {
             var up = (stop - 1 downTo max(onset, stop - 61) + 1).firstOrNull { !stirring[it] && busy(it - QUIET_MIN + 1, it) <= QUIET_ALLOWED }?.plus(1) ?: stop
             if (upAt == null) up = min(up, n - GET_UP_MIN)
             for (i in onset until up) awake[i] = false
-            val rule = NORMAL
+            val rule = if (twoPeople) TWO_PEOPLE else NORMAL
             for (i in onset..up - rule.minutes) {
                 val hits = (i until i + rule.minutes).filter { active[it] >= rule.seconds }
                 if (hits.size >= rule.active) for (q in hits.first()..hits.last()) awake[q] = true

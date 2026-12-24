@@ -162,6 +162,8 @@ private fun TrackingPage(onBack: () -> Unit) = Page("Sleep tracking", onBack) {
         Choice("When the phone isn't plugged in", listOf(UnpluggedStart.ASK to "Ask", UnpluggedStart.ALARM_ONLY to "Alarm only", UnpluggedStart.TRACK to "Track anyway"), s.unpluggedStart) { s.unpluggedStart = it }
         Choice("Notice movement with", listOf(MovementSourceSetting.MICROPHONE to "Microphone", MovementSourceSetting.ACCELEROMETER to "Motion sensor",
             MovementSourceSetting.HYBRID to "Both"), s.movementSource) { s.movementSource = it; on = NightMode.canTrack(c, s) }
+        Text("Two in bed: put the phone on your side. If Lunora hears two people, the quieter movements count less. A big movement next to you can still count as yours; you can correct a night in the journal.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SwitchRow("Show sleep stages (estimate)", s.sleepStages) { s.sleepStages = it }
         SwitchRow("Keep nights shorter than 15 min", s.keepShortSessions) { s.keepShortSessions = it }
         SwitchRow("Warn when the battery is low", s.lowBatteryWarning) { s.lowBatteryWarning = it }

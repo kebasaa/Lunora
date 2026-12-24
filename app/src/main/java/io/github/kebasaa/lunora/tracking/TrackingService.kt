@@ -51,7 +51,9 @@ import io.github.kebasaa.lunora.data.ClipEntity
 import io.github.kebasaa.lunora.data.ClipRetention
 import io.github.kebasaa.lunora.data.EventEntity
 import io.github.kebasaa.lunora.data.MovementSourceSetting
+import io.github.kebasaa.lunora.core.analysis.Movement
 import io.github.kebasaa.lunora.core.analysis.MovementSource
+import io.github.kebasaa.lunora.core.analysis.TwoSleepers
 import io.github.kebasaa.lunora.data.SessionEntity
 import io.github.kebasaa.lunora.data.SessionNoteEntity
 import io.github.kebasaa.lunora.data.SoundEventEntity
@@ -74,6 +76,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
@@ -150,6 +153,8 @@ class TrackingService : Service() {
     private var rec: Recovery? = null
     private var alarm: AlarmData? = null
     private var rule: SmartWakeRule? = null
+    /** Set in the wake window if two people were heard in bed. */
+    private var twoSleepers: TwoSleepers.Groups? = null
     private var pipeline: NightPipeline? = null
     private var audio: AudioCapture? = null
     private var accel: AccelCapture? = null
@@ -531,7 +536,7 @@ class TrackingService : Service() {
     // ---------------------------------------------------------------- live analysis
 
     private val listener = object : PipelineListener {
-        override fun onMovement(e: MovementEvent, sound: SoundEvent) { scope.launch { onLiveMovement(e, "mic") } }
+        override fun onMovement(e: MovementEvent, sound: SoundEvent) { scope.launch { onLiveMovement(e, "mic", sound) } }
         override fun onSoundEvent(e: SoundEvent) {
             scope.launch {
                 if (e.cls == SoundClass.MOVEMENT) return@launch
@@ -574,10 +579,10 @@ class TrackingService : Service() {
         )
     }
 
-    private fun onLiveMovement(e: MovementEvent, source: String) {
+    private fun onLiveMovement(e: MovementEvent, source: String, sound: SoundEvent? = null) {
         val r = rec ?: return
         lastMovementMs = e.time
-        if (source == "mic") event(e.time, "movement", value = e.intensity.toFloat(), meta = "\"mic\"")
+        if (source == "mic") event(e.time, "movement", value = e.intensity.toFloat(), meta = heardMeta(sound))
         app.tracking.update { it.copy(movements = it.movements + 1) }
         // In hybrid mode both sources feed the rule; in microphone mode only sound, in accelerometer mode only motion.
         val feeds = r.source == "hybrid" || (r.source == "accelerometer") == (source == "accel") || !micActive
@@ -589,7 +594,24 @@ class TrackingService : Service() {
         val ru = rule ?: return
         val a = alarm ?: return
         if (a.state != AlarmState.TRACKED && a.state != AlarmState.INITIALIZED) return
-        ru.onMovement(e)?.let { reason -> fire(reason) }
+        val heard = Movement(e.time, e.intensity, rise = sound?.rise, highShare = sound?.highShare)
+        ru.onMovement(e.copy(weight = twoSleepers?.weight(heard) ?: 1.0))?.let { reason -> fire(reason) }
+    }
+
+    /** With loudness and brightness, which tell two people in bed apart. */
+    private fun heardMeta(sound: SoundEvent?): String {
+        val rise = sound?.rise ?: return "\"mic\""
+        return String.format(Locale.ROOT, "{\"src\":\"mic\",\"rise\":%.1f,\"high\":%.3f}", rise, sound.highShare ?: 0.0)
+    }
+
+    /** At the start of the wake window: if two people were heard tonight, the quieter one's movements count less. */
+    private fun weighMovements() {
+        val ru = rule ?: return
+        val stored = runBlocking(Dispatchers.IO) { app.repo.storedMovements(rec!!.sessionId) }
+        val two = TwoSleepers.find(stored) ?: return
+        twoSleepers = two
+        val far = stored.filter(two::isFar).mapTo(HashSet()) { it.timeMs }
+        ru.weigh { if (it.time in far) TwoSleepers.FAR_WEIGHT else 1.0 }
     }
 
     // ---------------------------------------------------------------- alarm
@@ -615,6 +637,7 @@ class TrackingService : Service() {
         when (purpose) {
             AlarmScheduler.ARM -> {
                 apply(AlarmMachine.arm(a))
+                weighMovements()
                 rule?.arm(now)
                 event(now, "movementMonitorStarted", value = if (rule?.verySensitive == true) 1f else 0f)
             }

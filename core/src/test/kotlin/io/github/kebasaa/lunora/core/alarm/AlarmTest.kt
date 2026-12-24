@@ -96,6 +96,19 @@ class SmartWakeRuleTest {
         assertEquals(FireReason.TWO_MOVEMENTS, r.onMovement(MovementEvent(7 * h + 46 * 60_000L, 1.0, true)))
     }
 
+    @Test fun movementsOfTheOtherPersonCountLess() {
+        val r = SmartWakeRule(sessionStart, plan(30))
+        r.record(MovementEvent(4 * h, 1.0, true))
+        r.weigh { 0.2 }
+        assertEquals(0.2 / 5, r.movementsPerHour(7 * h), 1e-9)
+        r.arm(7 * h + 31 * 60_000L)
+        val t = 7 * h + 40 * 60_000L
+        assertNull(r.onMovement(MovementEvent(t, 1.0, true, weight = 0.2)))
+        assertNull(r.onMovement(MovementEvent(t + 30_000, 1.0, true, weight = 0.2)))
+        assertNull(r.onMovement(MovementEvent(t + 60_000, 1.0, true))) // 1.4 in total
+        assertEquals(FireReason.TWO_MOVEMENTS, r.onMovement(MovementEvent(t + 90_000, 1.0, true)))
+    }
+
     @Test fun movementsFarApartDoNotFire() {
         val r = SmartWakeRule(sessionStart, plan(30))
         r.arm(7 * h + 31 * 60_000L)

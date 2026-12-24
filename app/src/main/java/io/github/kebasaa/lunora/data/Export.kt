@@ -70,8 +70,9 @@ class Exporter(private val c: Context, private val db: LunoraDb, private val set
             put("stages", buildJsonArray {
                 dao.segments(e.id).forEach { add(buildJsonObject { put("startMs", it.startMs); put("endMs", it.endMs); put("stage", it.stage.lowercase()) }) }
             })
-            if (withEvents) put("events", buildJsonArray {
-                dao.events(e.id).forEach { ev ->
+            // Without events the user's corrections still go along: nothing can recreate them.
+            put("events", buildJsonArray {
+                (if (withEvents) dao.events(e.id) else dao.events(e.id, Repository.CORRECTIONS)).forEach { ev ->
                     add(buildJsonObject {
                         put("t", ev.timeMs); put("type", ev.type); put("v", n(ev.value))
                         put("meta", ev.meta?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() } ?: JsonNull)

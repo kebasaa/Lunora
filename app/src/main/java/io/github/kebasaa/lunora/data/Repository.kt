@@ -12,6 +12,7 @@ import io.github.kebasaa.lunora.core.analysis.MovementFusion
 import io.github.kebasaa.lunora.core.analysis.Segment
 import io.github.kebasaa.lunora.core.analysis.SleepSummary
 import io.github.kebasaa.lunora.core.analysis.Stage
+import io.github.kebasaa.lunora.core.analysis.TwoSleepers
 import io.github.kebasaa.lunora.core.audio.BreathingRate
 import io.github.kebasaa.lunora.core.audio.SnoreEpisodes
 import io.github.kebasaa.lunora.core.audio.SoundClass
@@ -25,6 +26,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.time.DayOfWeek
 import java.time.Instant
@@ -76,8 +81,12 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
     /** The night's movements as the analysis sees them: noise left out, and one stream if two sensors were used (04 §1). */
     suspend fun movements(id: String): List<Movement> {
         val s = db.sessions().get(id) ?: return emptyList()
-        return movements(storedMovements(id), s.movementSource != "accelerometer")
+        val stored = storedMovements(id)
+        return movements(stored, s.movementSource != "accelerometer", TwoSleepers.find(stored))
     }
+
+    /** Whether two people were heard in bed. */
+    suspend fun twoHeard(id: String): Boolean = TwoSleepers.find(storedMovements(id)) != null
 
     /** As recorded, without the noise. */
     suspend fun storedMovements(id: String): List<Movement> {
@@ -87,12 +96,43 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
 
     private fun stored(events: List<EventEntity>, soundBased: Boolean): List<Movement> =
         LegacyTimeline.strong(events.filter { it.type == "movement" || it.type == "movementDelayed" }.map {
+            val heard = it.meta?.takeIf { m -> m.startsWith("{") }?.let { m -> runCatching { Json.parseToJsonElement(m).jsonObject }.getOrNull() }
             Movement(it.timeMs, (it.value ?: 0f).toDouble(), it.type == "movementDelayed",
-                if (!soundBased || it.meta?.contains("accel") == true) MovementSource.ACCEL else MovementSource.MIC)
+                if (!soundBased || it.meta?.contains("accel") == true) MovementSource.ACCEL else MovementSource.MIC,
+                rise = heard?.get("rise")?.jsonPrimitive?.doubleOrNull, highShare = heard?.get("high")?.jsonPrimitive?.doubleOrNull)
         })
 
-    private fun movements(stored: List<Movement>, soundBased: Boolean): List<Movement> =
-        if (soundBased) MovementFusion.fuse(stored) else stored
+    private fun movements(stored: List<Movement>, soundBased: Boolean, two: TwoSleepers.Groups?): List<Movement> {
+        val weighed = if (two == null) stored else TwoSleepers.weigh(stored, two)
+        return if (soundBased) MovementFusion.fuse(weighed) else weighed
+    }
+
+    // ------------------------------------------------------------ corrections by the user
+
+    /** What the user said about this night, in the order they said it. Kept as events, so a new analysis or an import keeps it. */
+    suspend fun corrections(id: String): List<LegacyTimeline.Correction> = corrections(correctionEvents(id))
+
+    private suspend fun correctionEvents(id: String) = db.sessions().events(id, CORRECTIONS).sortedBy(::said)
+
+    private fun corrections(events: List<EventEntity>): List<LegacyTimeline.Correction> =
+        events.map { LegacyTimeline.Correction(it.timeMs, it.timeMs + ((it.value ?: 0f) * 1000).toLong(), it.type == "userAsleep") }
+
+    private fun said(e: EventEntity) = e.meta?.toLongOrNull() ?: 0L
+
+    /** Marks part of a night as asleep or awake and calculates the night again. */
+    suspend fun correct(id: String, startMs: Long, endMs: Long, asleep: Boolean) {
+        db.sessions().insertEvents(listOf(
+            EventEntity(0, id, startMs, if (asleep) "userAsleep" else "userAwake", (endMs - startMs) / 1000f, System.currentTimeMillis().toString()),
+        ))
+        analyze(id)
+        runCatching { HealthSync(c).writeSession(id) }
+    }
+
+    suspend fun undoCorrection(id: String) {
+        db.sessions().deleteEvent(correctionEvents(id).lastOrNull()?.id ?: return)
+        analyze(id)
+        runCatching { HealthSync(c).writeSession(id) }
+    }
 
     /** (Re-)analyse a stopped night from its stored events (04, 06). */
     suspend fun analyze(id: String, countAgain: Boolean = false) {
@@ -102,16 +142,25 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         val end = s.endMs ?: return
         val events = dao.events(id)
         val soundBased = s.movementSource != "accelerometer"
-        val movements = movements(stored(events, soundBased), soundBased)
+        val stored = stored(events, soundBased)
+        val two = TwoSleepers.find(stored)
+        val corrections = corrections(events.filter { it.type in CORRECTIONS }.sortedBy(::said))
+        val slept = corrections.filter { it.asleep }
+        val movements = movements(stored, soundBased, two).map { m ->
+            // The user slept there, so what was heard is mostly not theirs.
+            if (slept.any { m.timeMs >= it.startMs && m.timeMs < it.endMs }) m.copy(intensity = m.intensity * TwoSleepers.FAR_WEIGHT) else m
+        }
         val sounds = dao.soundEvents(id).map { SoundEvent(SoundClass.valueOf(it.cls), it.startMs, it.endMs, it.confidence.toDouble(), it.detector) }
         val breathing = events.filter { it.type == "breathing" }.map { e ->
             e.timeMs to BreathingRate.Estimate(e.value?.toDouble(), e.meta?.toDoubleOrNull() ?: 0.0)
         }.let(BreathingRate::accept)
         val breath = BreathingRate.summary(breathing)
-        val timeline = LegacyTimeline.compute(
+        val heardTimeline = LegacyTimeline.compute(
             movements, s.startMs, end, soundBased,
-            talks = sounds.filter { it.cls == SoundClass.TALKING }.map { it.startMs to it.score }, upAt = s.firedAtMs,
+            talks = sounds.filter { it.cls == SoundClass.TALKING }.map { it.startMs to it.score }, upAt = s.firedAtMs, twoPeople = two != null,
         )
+        val timeline = heardTimeline.corrected(corrections)
+        val correctedAwakeS = timeline.awake.indices.count { timeline.awake[it] && !heardTimeline.awake[it] } * 60
         var segments: List<Segment> = timeline.segments()
         var version = LegacyTimeline.VERSION
         if (settings.sleepStages && soundBased && timeline.asleep.isNotEmpty()) {
@@ -143,16 +192,16 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
             updatedMs = System.currentTimeMillis(),
         )
         // A night counts once towards "usual"; analysing it again must not add it a second time.
-        dao.upsert(computeMetrics(base, movements.size, alreadyCounted = !countAgain && s.movementsPerHour != null))
+        dao.upsert(computeMetrics(base, movements.size, correctedAwakeS, alreadyCounted = !countAgain && s.movementsPerHour != null))
     }
 
     /** Metrics that depend on history (06): quality, consistency, goal. */
-    private suspend fun computeMetrics(s: SessionEntity, movementCount: Int, alreadyCounted: Boolean): SessionEntity {
+    private suspend fun computeMetrics(s: SessionEntity, movementCount: Int, correctedAwakeS: Int, alreadyCounted: Boolean): SessionEntity {
         val history = db.sessions().allStopped().filter { it.id != s.id && it.startMs < s.startMs }.map { it.toRecord() }
         val baselineKey = "mph:${s.deviceId}:${s.movementSource}"
         val baseline = db.baselines().get(baselineKey)
         val r = Metrics.compute(
-            s.toRecord(), history, movementCount,
+            s.toRecord().copy(correctedAwakeS = correctedAwakeS), history, movementCount,
             Metrics.Baseline(baseline?.n ?: 0, baseline?.mean ?: 0.0, baseline?.m2 ?: 0.0),
             settings.goals, alreadyCounted,
         )
@@ -232,6 +281,7 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
     }
 
     companion object {
+        val CORRECTIONS = listOf("userAsleep", "userAwake")
         val BUILTIN_NOTES = listOf(
             "caffeine", "tea", "lateMeal", "stress", "exercise", "alcohol", "bath", "headache", "goodDay", "nap",
             "period", "sick", "sleepMedication", "timeOutdoors", "tired", "screenLate", "travel",

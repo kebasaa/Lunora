@@ -50,10 +50,12 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -222,6 +224,10 @@ private fun NightDetails(s: SessionEntity, onDeleted: () -> Unit) {
     val id = s.id
     var segments by remember { mutableStateOf<List<Segment>>(emptyList()) }
     var movements by remember { mutableStateOf<List<Movement>>(emptyList()) }
+    var corrections by remember { mutableStateOf<List<LegacyTimeline.Correction>>(emptyList()) }
+    var twoHeard by remember { mutableStateOf(false) }
+    /** The part of the night being corrected, 0..1. */
+    var range by remember { mutableStateOf<ClosedFloatingPointRange<Float>?>(null) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var editNotes by remember { mutableStateOf(false) }
@@ -233,6 +239,8 @@ private fun NightDetails(s: SessionEntity, onDeleted: () -> Unit) {
         withContext(Dispatchers.IO) {
             segments = app.db.sessions().segments(id).map { Segment(it.startMs, it.endMs, Stage.valueOf(it.stage)) }
             movements = app.repo.movements(id)
+            corrections = app.repo.corrections(id)
+            twoHeard = app.repo.twoHeard(id)
         }
     }
     var reload by remember { mutableStateOf(0) }
@@ -271,9 +279,11 @@ private fun NightDetails(s: SessionEntity, onDeleted: () -> Unit) {
         }
         val staged = segments.any { it.stage in setOf(Stage.REM, Stage.DEEP, Stage.LIGHT) }
         if (segments.isNotEmpty() || movements.isNotEmpty()) Section(if (staged) "Sleep stages (estimate)" else "Night") {
-            NightGraph(s, segments, movements, clips)
+            NightGraph(s, segments, movements, clips, range)
             if (staged && (s.breathingTrackedRatio ?: 0f) < BreathingRate.ENOUGH_TRACKED)
                 Text("Estimated from movement only, because your breathing couldn't be heard for long enough.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (twoHeard) Text("Two people were heard in bed, so the quieter movements count less.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (s.analysisVersion != "imported" && segments.isNotEmpty()) CorrectNight(s, segments, staged, corrections, range) { range = it }
         }
         StatGrid(listOfNotNull(
             Stat(Icons.Filled.Bedtime, "Went to bed", fmtClock(c, s.startMs, s.timeZone)),
@@ -385,10 +395,52 @@ private fun stageColor(s: Stage) = when (s) {
     else -> StageLight
 }
 
+/** Lets the user say when they slept or were awake. The night is calculated again, and the last correction can be undone. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun CorrectNight(
+    s: SessionEntity, segments: List<Segment>, staged: Boolean, corrections: List<LegacyTimeline.Correction>,
+    range: ClosedFloatingPointRange<Float>?, onRange: (ClosedFloatingPointRange<Float>?) -> Unit,
+) {
+    val c = LocalContext.current
+    val app = LunoraApp.instance
+    val end = s.endMs ?: return
+    val dur = (end - s.startMs).toFloat()
+    if (dur <= 0) return
+    // Steps of 5 minutes on the clock; the ends of the night stay as they are.
+    fun time(f: Float): Long = (Math.round((s.startMs + (f * dur).toDouble()) / 300_000) * 300_000).coerceIn(s.startMs, end)
+    fun span(from: Long, to: Long) = "${fmtClock(c, from, s.timeZone)} – ${fmtClock(c, to, s.timeZone)}"
+    corrections.forEach { Text("Corrected by you: ${if (it.asleep) "asleep" else "awake"} ${span(it.startMs, it.endMs)}", style = MaterialTheme.typography.bodySmall) }
+    if (range == null) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(onClick = {
+                // Starts at the first time awake during the night, which is what mostly needs correcting.
+                val awake = segments.drop(1).dropLast(1).firstOrNull { it.stage == Stage.AWAKE }
+                onRange(if (awake != null) (awake.startMs - s.startMs) / dur..(awake.endMs - s.startMs) / dur else 0.4f..0.6f)
+            }) { Text("Correct times") }
+            if (corrections.isNotEmpty()) TextButton(onClick = { app.appScope.launch(Dispatchers.IO) { app.repo.undoCorrection(s.id) } }) { Text("Undo last correction") }
+        }
+        return
+    }
+    val from = time(range.start)
+    val to = time(range.endInclusive)
+    Text(span(from, to), fontWeight = FontWeight.SemiBold)
+    RangeSlider(range, onRange, Modifier.padding(start = if (staged) 48.dp else 0.dp))
+    fun save(asleep: Boolean) {
+        onRange(null)
+        if (to > from) app.appScope.launch(Dispatchers.IO) { app.repo.correct(s.id, from, to, asleep) }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton(onClick = { save(asleep = true) }) { Text("I was asleep") }
+        TextButton(onClick = { save(asleep = false) }) { Text("I was awake") }
+        TextButton(onClick = { onRange(null) }) { Text("Cancel") }
+    }
+}
+
 /** The night as a curve with an hour scale. Dots are sound clips; a tap shows the time and the stage there. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NightGraph(s: SessionEntity, segments: List<Segment>, movements: List<Movement>, clips: List<ClipEntity>) {
+private fun NightGraph(s: SessionEntity, segments: List<Segment>, movements: List<Movement>, clips: List<ClipEntity>, marked: ClosedFloatingPointRange<Float>? = null) {
     val c = LocalContext.current
     val end = s.endMs ?: return
     val dur = (end - s.startMs).toFloat()
@@ -438,6 +490,7 @@ private fun NightGraph(s: SessionEntity, segments: List<Segment>, movements: Lis
             label(t, 0f, y(v) + paint.textSize / 3, paint)
         } else drawLine(grid, Offset(left, bottom), Offset(size.width, bottom), 1f)
         for ((ms, hour) in hours) label(if (h24) "%02d".format(hour) else "${(hour + 11) % 12 + 1}${if (hour < 12) "a" else "p"}", x(ms), size.height - 2f, paint, android.graphics.Paint.Align.CENTER)
+        marked?.let { drawRect(Dawn.copy(alpha = 0.18f), Offset(left + it.start * w, top), Size((it.endInclusive - it.start) * w, bottom - top)) }
         // What the curve says, as a band: colour plus the names in the summary below.
         val bandY = bottom + 8.dp.toPx()
         val bandH = 8.dp.toPx()

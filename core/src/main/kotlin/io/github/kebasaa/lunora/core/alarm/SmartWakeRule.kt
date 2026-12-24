@@ -7,6 +7,8 @@ data class MovementEvent(
     val isNew: Boolean,
     val inProgress: Boolean = false,
     val isDelayed: Boolean = false,
+    /** How much it counts, 0..1: less if it probably came from someone else in bed. */
+    val weight: Double = 1.0,
 )
 
 enum class FireReason { DEADLINE, VERY_SENSITIVE, TWO_MOVEMENTS, EXTENDED_MOVEMENT, SNOOZE_END, MANUAL }
@@ -39,9 +41,22 @@ class SmartWakeRule(
 
     private val events = ArrayList<MovementEvent>()
     private var lastNewStart: Long? = null
+    /** New movements of the last two minutes. */
+    private val recentNew = ArrayList<MovementEvent>()
 
     fun record(e: MovementEvent) {
         events.add(e)
+    }
+
+    /** Sets how much each movement so far counts. */
+    fun weigh(weightOf: (MovementEvent) -> Double) {
+        for (list in listOf(events, recentNew)) for (i in list.indices) list[i] = list[i].copy(weight = weightOf(list[i]))
+    }
+
+    private fun startedNew(e: MovementEvent) {
+        lastNewStart = e.time
+        recentNew.removeAll { e.time - it.time >= TWO_MOVEMENT_MS }
+        recentNew += e
     }
 
     fun arm(now: Long) {
@@ -66,19 +81,19 @@ class SmartWakeRule(
     fun onMovement(e: MovementEvent): FireReason? {
         record(e)
         if (phase != Phase.ARMED) {
-            if (e.isNew) lastNewStart = e.time
+            if (e.isNew) startedNew(e)
             return null
         }
         if (!filter.passes(e)) return null
         val reason = when {
             e.time > plan.deadline -> FireReason.DEADLINE
             verySensitive && !e.isNew && e.inProgress -> FireReason.VERY_SENSITIVE
-            e.isNew && lastNewStart?.let { e.time - it < TWO_MOVEMENT_MS } == true -> FireReason.TWO_MOVEMENTS
+            e.isNew && e.weight + recentNew.filter { e.time - it.time < TWO_MOVEMENT_MS }.sumOf { it.weight } >= TWO_MOVEMENTS_WEIGHT -> FireReason.TWO_MOVEMENTS
             e.inProgress && !e.isDelayed && lastNewStart?.let { e.time - it > EXTENDED_MS } == true ->
                 FireReason.EXTENDED_MOVEMENT
             else -> null
         }
-        if (e.isNew) lastNewStart = e.time
+        if (e.isNew) startedNew(e)
         if (reason != null) phase = Phase.DONE
         return reason
     }
@@ -95,13 +110,14 @@ class SmartWakeRule(
         if (now - start < 3 * HOUR) start = now - 3 * HOUR
         start = maxOf(start, sessionStart)
         if (now - start < HOUR) return 9.5
-        val n = events.count { it.time in start..now && f.passes(it) }
+        val n = events.filter { it.time in start..now && f.passes(it) }.sumOf { it.weight }
         return n / ((now - start).toDouble() / HOUR)
     }
 
     companion object {
         const val HOUR = 3_600_000L
         const val TWO_MOVEMENT_MS = 120_000L
+        private const val TWO_MOVEMENTS_WEIGHT = 1.5
         const val EXTENDED_MS = 10_000L
 
         fun filterFor(d: Double) = if (d < 1) MovementFilter(0.0, d) else MovementFilter(d - 1, 1.0)

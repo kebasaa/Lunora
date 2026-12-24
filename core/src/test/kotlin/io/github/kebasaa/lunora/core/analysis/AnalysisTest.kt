@@ -112,12 +112,70 @@ class TimelineTest {
         assertEquals(40 * min, r.asleep.first().first)
     }
 
+    @Test fun correctionsWinTheLastOneFirst() {
+        val r = LegacyTimeline.compute(calmNight(), 0, 8 * h, soundBased = true)
+        val c = r.corrected(listOf(
+            LegacyTimeline.Correction(2 * h, 3 * h, asleep = false),
+            LegacyTimeline.Correction(2 * h + 30 * min, 3 * h, asleep = true),
+            LegacyTimeline.Correction(7 * h + 30 * min, 9 * h, asleep = false), // past the end
+        ))
+        assertTrue(c.isAwake(2 * h) && c.isAwake(2 * h + 29 * min) && !c.isAwake(2 * h + 30 * min))
+        assertEquals(30, awakeInTheNight(c))
+        assertEquals(7 * h + 30 * min, c.asleep.last().second)
+        assertEquals("the night itself is unchanged", 0, awakeInTheNight(r))
+        assertEquals(8 * h, c.segments().sumOf { it.durationMs })
+    }
+
     @Test fun wavyCurve() {
         assertNull(LegacyTimeline.wavyCurve(emptyList(), 0, 8 * h))
         assertNull(LegacyTimeline.wavyCurve(night(), 0, 5 * min))
         val (ts, f) = LegacyTimeline.wavyCurve(night(), 0, 8 * h)!!
         assertEquals(160, ts.size)
         assertTrue(f.all { it in 0.0..1.2 })
+    }
+}
+
+class TwoSleepersTest {
+    private val min = 60_000L
+    private val h = 60 * min
+
+    private fun near(t: Long, seconds: Double, r: Random) = Movement(t, seconds, rise = 26 + r.nextDouble(-4.0, 4.0), highShare = 0.45 + r.nextDouble(-0.1, 0.1))
+    private fun far(t: Long, seconds: Double, r: Random) = Movement(t, seconds, rise = 11 + r.nextDouble(-4.0, 4.0), highShare = 0.25 + r.nextDouble(-0.1, 0.1))
+
+    private fun awakeAt(t: Long, movements: List<Movement>): Boolean {
+        val g = TwoSleepers.find(movements)
+        val m = if (g == null) movements else TwoSleepers.weigh(movements, g)
+        return LegacyTimeline.compute(m, 0, 8 * h, soundBased = true, twoPeople = g != null).isAwake(t)
+    }
+
+    @Test fun oneNightOneSleeper() {
+        val r = Random(3)
+        // Loudness all over the place, brightness without relation to it.
+        val one = (0 until 150).map { Movement(it * 3 * min, 2.0, rise = 18 + (r.nextDouble() + r.nextDouble() - 1) * 14, highShare = r.nextDouble(0.2, 0.6)) }
+        assertNull(TwoSleepers.find(one))
+        assertNull("too few", TwoSleepers.find((0 until 10).flatMap { listOf(near(it * min, 2.0, r), far(it * min, 2.0, r)) }))
+        assertNull("no loudness stored", TwoSleepers.find((0 until 100).map { Movement(it * min, 2.0) }))
+        // Louder and quieter, but equally bright: not a matter of distance.
+        assertNull(TwoSleepers.find((0 until 50).flatMap { listOf(near(it * min, 2.0, r), far(it * min, 2.0, r).copy(highShare = 0.45)) }))
+    }
+
+    @Test fun theFarSideCountsLess() {
+        val r = Random(4)
+        val g = TwoSleepers.find((0 until 40).flatMap { listOf(near(it * min, 2.0, r), far(it * min, 2.0, r)) })!!
+        assertEquals(1.0, g.weight(near(0, 2.0, r)), 0.0)
+        assertEquals(TwoSleepers.FAR_WEIGHT, g.weight(far(0, 2.0, r)), 0.0)
+        assertEquals("motion sensor: always the user", 1.0, g.weight(Movement(0, 0.1, source = MovementSource.ACCEL)), 0.0)
+    }
+
+    @Test fun onlyLoudMovementsMeanAwake() {
+        val r = Random(5)
+        // A few loud movements over the night, and an hour of quiet ones from 5:00.
+        val few = (1..15).map { near(it * 27 * min, 2.0, r) }
+        val hour = (0 until 60).map { 5 * h + it * min }
+        assertTrue(!awakeAt(5 * h + 30 * min, few + hour.map { far(it, 8.0, r) }))
+        // The same hour, but loud, in a night with quiet ones too.
+        val quiet = (1..40).map { far(it * 7 * min + 20_000, 2.0, r) }
+        assertTrue(awakeAt(5 * h + 30 * min, few + quiet + hour.map { near(it, 8.0, r) }))
     }
 }
 

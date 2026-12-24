@@ -174,6 +174,8 @@ interface SessionDao {
     @Query("SELECT * FROM event WHERE sessionId = :id ORDER BY timeMs") suspend fun events(id: String): List<EventEntity>
     @Query("SELECT * FROM event WHERE sessionId = :id AND type IN (:types) ORDER BY timeMs") suspend fun events(id: String, types: List<String>): List<EventEntity>
 
+    @Query("DELETE FROM event WHERE id = :eventId") suspend fun deleteEvent(eventId: Long)
+
     @Query("DELETE FROM stage_segment WHERE sessionId = :id") suspend fun clearSegments(id: String)
     @Insert suspend fun insertSegments(s: List<StageSegmentEntity>)
     @Query("SELECT * FROM stage_segment WHERE sessionId = :id ORDER BY startMs") suspend fun segments(id: String): List<StageSegmentEntity>
