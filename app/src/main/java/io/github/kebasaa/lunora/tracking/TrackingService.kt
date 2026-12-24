@@ -37,6 +37,7 @@ import io.github.kebasaa.lunora.core.alarm.MovementEvent
 import io.github.kebasaa.lunora.core.alarm.SmartWakeRule
 import io.github.kebasaa.lunora.core.alarm.WallClock
 import io.github.kebasaa.lunora.core.analysis.AccelMovementDetector
+import io.github.kebasaa.lunora.core.analysis.LegacyTimeline
 import io.github.kebasaa.lunora.core.audio.AudioHealth
 import io.github.kebasaa.lunora.core.audio.BreathingRate
 import io.github.kebasaa.lunora.core.audio.LevelStats
@@ -576,7 +577,8 @@ class TrackingService : Service() {
         app.tracking.update { it.copy(movements = it.movements + 1) }
         // In hybrid mode both sources feed the rule; in microphone mode only sound, in accelerometer mode only motion.
         val feeds = r.source == "hybrid" || (r.source == "accelerometer") == (source == "accel") || !micActive
-        if (!feeds) return
+        // Short, faint sounds are no reason to wake anybody.
+        if (!feeds || !LegacyTimeline.isStrong(e.intensity, if (source == "accel") MovementSource.ACCEL else MovementSource.MIC)) return
         // Hybrid: a movement both heard and felt counts once for the smart-wake rule.
         if (r.source == "hybrid" && micActive &&
             !liveMerger.accept(e.time, if (source == "accel") MovementSource.ACCEL else MovementSource.MIC)) return
@@ -594,8 +596,8 @@ class TrackingService : Service() {
         rule = SmartWakeRule(rec!!.startMs, res.alarm.plan, res.alarm.windowSettingSeconds / 60.0)
         if (!fresh) {
             // Replay stored movements so the rule's movements-per-hour is right after a restart.
-            runBlocking(Dispatchers.IO) { app.db.sessions().events(rec!!.sessionId, listOf("movement", "movementDelayed")) }
-                .forEach { rule!!.record(MovementEvent(it.timeMs, (it.value ?: 0f).toDouble(), true, isDelayed = it.type == "movementDelayed")) }
+            runBlocking(Dispatchers.IO) { app.repo.storedMovements(rec!!.sessionId) }
+                .forEach { rule!!.record(MovementEvent(it.timeMs, it.intensity, true, isDelayed = it.delayed)) }
         }
         effects(res.effects)
         if (a.plan.hasWindow && a.windowStart <= now) onAlarm(AlarmScheduler.ARM)

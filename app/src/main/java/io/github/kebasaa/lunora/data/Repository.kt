@@ -76,16 +76,23 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
     /** The night's movements as the analysis sees them: noise left out, and one stream if two sensors were used (04 §1). */
     suspend fun movements(id: String): List<Movement> {
         val s = db.sessions().get(id) ?: return emptyList()
-        return movements(db.sessions().events(id, listOf("movement", "movementDelayed")), s.movementSource != "accelerometer")
+        return movements(storedMovements(id), s.movementSource != "accelerometer")
     }
 
-    private fun movements(events: List<EventEntity>, soundBased: Boolean): List<Movement> {
-        val stored = LegacyTimeline.strong(events.filter { it.type == "movement" || it.type == "movementDelayed" }.map {
+    /** As recorded, without the noise. */
+    suspend fun storedMovements(id: String): List<Movement> {
+        val s = db.sessions().get(id) ?: return emptyList()
+        return stored(db.sessions().events(id, listOf("movement", "movementDelayed")), s.movementSource != "accelerometer")
+    }
+
+    private fun stored(events: List<EventEntity>, soundBased: Boolean): List<Movement> =
+        LegacyTimeline.strong(events.filter { it.type == "movement" || it.type == "movementDelayed" }.map {
             Movement(it.timeMs, (it.value ?: 0f).toDouble(), it.type == "movementDelayed",
                 if (!soundBased || it.meta?.contains("accel") == true) MovementSource.ACCEL else MovementSource.MIC)
         })
-        return if (soundBased) MovementFusion.fuse(stored) else stored
-    }
+
+    private fun movements(stored: List<Movement>, soundBased: Boolean): List<Movement> =
+        if (soundBased) MovementFusion.fuse(stored) else stored
 
     /** (Re-)analyse a stopped night from its stored events (04, 06). */
     suspend fun analyze(id: String, countAgain: Boolean = false) {
@@ -95,7 +102,7 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         val end = s.endMs ?: return
         val events = dao.events(id)
         val soundBased = s.movementSource != "accelerometer"
-        val movements = movements(events, soundBased)
+        val movements = movements(stored(events, soundBased), soundBased)
         val sounds = dao.soundEvents(id).map { SoundEvent(SoundClass.valueOf(it.cls), it.startMs, it.endMs, it.confidence.toDouble(), it.detector) }
         val breathing = events.filter { it.type == "breathing" }.map { e ->
             e.timeMs to BreathingRate.Estimate(e.value?.toDouble(), e.meta?.toDoubleOrNull() ?: 0.0)

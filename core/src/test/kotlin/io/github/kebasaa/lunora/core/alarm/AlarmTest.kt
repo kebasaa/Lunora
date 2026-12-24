@@ -182,10 +182,11 @@ class SnoozeAndRingingTest {
         assertEquals(0.0, VolumeRamp.volumeAt(0), 0.0)
         assertEquals(1.0, VolumeRamp.volumeAt(60_000), 1e-9)
         assertEquals(1.0, VolumeRamp.volumeAt(600_000), 1e-9)
-        // Heard (-35 dB or more) within ten seconds, and never a sudden step.
-        assertTrue(VolumeRamp.volumeAt(10_000) > 0.0178)
+        // Barely there after ten seconds, still soft after thirty, and never a sudden step.
+        assertEquals(0.0046, VolumeRamp.volumeAt(10_000), 1e-4)
+        assertEquals(0.125, VolumeRamp.volumeAt(30_000), 1e-9)
         val v = (0..600).map { VolumeRamp.volumeAt(it * 100L) }
-        v.zipWithNext().forEach { (a, b) -> assertTrue(b > a); assertTrue(b - a < 0.003) }
+        v.zipWithNext().forEach { (a, b) -> assertTrue(b > a); assertTrue(b - a <= 0.005) }
     }
 
     @Test fun rampFollowsTheChosenLength() {

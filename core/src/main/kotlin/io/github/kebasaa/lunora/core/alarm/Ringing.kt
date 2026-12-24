@@ -1,11 +1,10 @@
 package io.github.kebasaa.lunora.core.alarm
 
-import kotlin.math.sqrt
-
 /**
  * Fade-in volume curve (05 §5.3). Starts silent and rises in one smooth curve, without steps or flat stretches, to full
- * volume after [DEFAULT_MS]. The exponent is a compromise: a straight line in amplitude jumps out of the silence, a
- * straight line in loudness stays inaudible for most of the fade. With this one an alarm is heard after 5 to 10 s.
+ * volume after [DEFAULT_MS]. The cube is a compromise: a straight line in amplitude jumps out of the silence, a
+ * straight line in loudness stays inaudible for most of the fade. After 10 s of a minute the amplitude is 0.5 %, after
+ * half of it 13 %. In a quiet bedroom that should be heard after 10 to 15 s.
  */
 object VolumeRamp {
     const val DEFAULT_MS = 60_000L
@@ -14,7 +13,7 @@ object VolumeRamp {
     fun volumeAt(elapsedMs: Long, durationMs: Long = DEFAULT_MS): Double {
         if (durationMs <= 0) return 1.0
         val t = (elapsedMs.toDouble() / durationMs).coerceIn(0.0, 1.0)
-        return t * sqrt(t)
+        return t * t * t
     }
 
     /** Fade-out when the alarm is stopped or snoozed. */

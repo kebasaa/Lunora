@@ -67,7 +67,9 @@ object LegacyTimeline {
     }
 
     /** Leaves out heard movements that are too short or uncertain; older nights are full of them. */
-    fun strong(movements: List<Movement>): List<Movement> = movements.filter { it.source == MovementSource.ACCEL || it.intensity >= STRONG }
+    fun strong(movements: List<Movement>): List<Movement> = movements.filter { isStrong(it.intensity, it.source) }
+
+    fun isStrong(intensity: Double, source: MovementSource) = source == MovementSource.ACCEL || intensity >= STRONG
 
     /**
      * [talks] are (time, seconds) of speech. [upAt] is when the alarm rang first: from then on nothing is analysed,
