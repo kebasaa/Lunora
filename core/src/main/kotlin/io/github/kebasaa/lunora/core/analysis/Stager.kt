@@ -76,7 +76,7 @@ object HeuristicStager {
         val restless = gaussianSmooth(DoubleArray(n) { min(f.mov[it], 5.0) }, 4.0)
         val deep = DoubleArray(n)
         val rem = DoubleArray(n)
-        var cycleStart = onsetEpoch
+        var cycleStart: Int = onsetEpoch
         var awakeFor = 0
         for (e in 0 until n) {
             if (awake[e]) { awakeFor++; continue }

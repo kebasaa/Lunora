@@ -112,7 +112,7 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
     /** What the user said about this night, in the order they said it. Kept as events, so a new analysis or an import keeps it. */
     suspend fun corrections(id: String): List<LegacyTimeline.Correction> = corrections(correctionEvents(id))
 
-    private suspend fun correctionEvents(id: String) = db.sessions().events(id, CORRECTIONS).sortedBy(::said)
+    private suspend fun correctionEvents(id: String) = db.sessions().events(id, CORRECTIONS).sortedBy { said(it) }
 
     private fun corrections(events: List<EventEntity>): List<LegacyTimeline.Correction> =
         events.map { LegacyTimeline.Correction(it.timeMs, it.timeMs + ((it.value ?: 0f) * 1000).toLong(), it.type == "userAsleep") }
@@ -144,7 +144,7 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         val soundBased = s.movementSource != "accelerometer"
         val stored = stored(events, soundBased)
         val two = TwoSleepers.find(stored)
-        val corrections = corrections(events.filter { it.type in CORRECTIONS }.sortedBy(::said))
+        val corrections = corrections(events.filter { it.type in CORRECTIONS }.sortedBy { said(it) })
         val slept = corrections.filter { it.asleep }
         val movements = movements(stored, soundBased, two).map { m ->
             // The user slept there, so what was heard is mostly not theirs.
