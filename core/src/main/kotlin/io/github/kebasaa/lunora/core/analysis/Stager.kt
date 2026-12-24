@@ -79,8 +79,6 @@ object HeuristicStager {
      */
     fun stage(f: EpochFeatures, awakeTimeline: BooleanArray, onsetEpoch: Int?): Array<Stage> {
         val n = f.mov.size
-        val density = gaussianSmooth(f.mov, 2.0)
-        val p90 = percentile(density, 0.9)
         val p40 = percentile(f.mov, 0.4)
         val tNightH = DoubleArray(n) { if (onsetEpoch == null) -1.0 else (it - onsetEpoch) * EPOCH_MS / 3_600_000.0 }
         val breathVar = DoubleArray(n) { i ->
@@ -103,7 +101,7 @@ object HeuristicStager {
         var lastRemStart = Int.MIN_VALUE / 2
         val epochsPerHour = (3_600_000 / EPOCH_MS).toInt()
         for (e in 0 until n) {
-            val awake = awakeTimeline.getOrElse(e) { true } || (p90 > 0 && density[e] > p90) || (f.talk[e] && f.mov[e] > 0)
+            val awake = awakeTimeline.getOrElse(e) { true }
             out[e] = when {
                 awake -> Stage.AWAKE
                 stillRun[e] >= 6 && !breathVar[e].isNaN() && breathVar[e] < 0.06 && tNightH[e] in 0.0..4.5 -> Stage.DEEP
@@ -128,7 +126,6 @@ object HeuristicStager {
         val n = s.size
         if (onset != null) for (q in 0 until min(n, onset + 120)) if (s[q] == Stage.REM) s[q] = Stage.LIGHT
         for (q in max(0, n - 180) until n) if (s[q] == Stage.DEEP) s[q] = Stage.LIGHT
-        for (q in max(0, n - 6) until n) s[q] = Stage.AWAKE
         // Minimum durations: deep and REM runs shorter than 5 min become light.
         var i = 0
         while (i < n) {

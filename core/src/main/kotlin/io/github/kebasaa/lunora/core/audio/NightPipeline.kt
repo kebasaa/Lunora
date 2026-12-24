@@ -44,11 +44,13 @@ class NightPipeline(
     val health = AudioHealth()
     val router = EventRouter()
     private val selector = ClipSelector(random01)
-    private val trackers = SoundClass.entries.associateWith { EventTracker(it, detectorOf(it, classifier != null)) }
+    private val movement = MovementSegmenter(detectorOf(SoundClass.MOVEMENT, classifier != null))
+    private val trackers = SoundClass.entries.filter { it != SoundClass.MOVEMENT }.associateWith { EventTracker(it, detectorOf(it, classifier != null)) }
 
     private val frames = MelFrontEnd.EVENT_FRAMES_PER_CHUNK
     private val dspMove = DoubleArray(frames)
     private val dspSnore = DoubleArray(frames)
+    private val dspOut = arrayOfNulls<DspDetector.Output>(frames)
     private var chunkFrame = 0
     private var eventFrameIndex = 0L
     private val chunkAudio = FloatArray(MelFrontEnd.CHUNK_MEL_FRAMES * MelFrontEnd.HOP + MelFrontEnd.N_FFT)
@@ -101,6 +103,7 @@ class NightPipeline(
     private fun onEventFrame(o: DspDetector.Output) {
         dspMove[chunkFrame] = o.movement
         dspSnore[chunkFrame] = o.snore
+        dspOut[chunkFrame] = o
         breathEnv.add(o.breathEnv)
         moveHist.add(o.movement)
         chunkFrame++
@@ -127,7 +130,12 @@ class NightPipeline(
         val chunkEvents = ArrayList<SoundEvent>()
         for (i in 0 until frames) {
             val t = eventFrameMs(chunkStartIdx + i)
+            val o = dspOut[i]!!
+            // The classifier may only call something a movement that also stands out.
+            val pm = if (o.rise >= MIN_MOVEMENT_RISE_DB) probs.getValue(SoundClass.MOVEMENT)[i] else 0.0
+            movement.push(pm, t, o.rise, o.excess, o.excessHigh, o.jumpFrames)?.let { m -> handleEvent(m)?.let { chunkEvents += it } }
             for ((c, p) in probs) {
+                if (c == SoundClass.MOVEMENT) continue
                 val e = trackers.getValue(c).push(p[i], t) ?: continue
                 handleEvent(e)?.let { chunkEvents += it }
             }
@@ -195,6 +203,7 @@ class NightPipeline(
     /** Session end: close open events, flush level block and the snore clip. */
     fun finish(endMs: Long) {
         if (chunkFrame > 0) closeChunk(chunkFrame)
+        movement.flush()?.let { handleEvent(it) }
         for (t in trackers.values) t.flush(endMs)?.let { handleEvent(it) }
         levels.close(endMs)?.let(listener::onLevelBlock)
         if (blockStartMs != null) endBlock()
@@ -204,6 +213,7 @@ class NightPipeline(
     companion object {
         const val SAMPLE_RATE = 44_100
         const val RECORDING_DELAY_MS = 3_600_000L
+        private const val MIN_MOVEMENT_RISE_DB = 3.0
         val BREATH_WINDOW = (60 / MelFrontEnd.EVENT_FRAME_SECONDS).toInt()
         /** 03 §3.5 A: YAMNet under-scores quiet snoring, so snoring starts at a = 1.5. [G] */
         val DEFAULT_CALIBRATION = mapOf(SoundClass.SNORING to (1.5 to 0.0))

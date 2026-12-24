@@ -6,8 +6,8 @@ import kotlin.math.abs
  * Hybrid movement source (04 §1, Lunora): sound analysis runs as in microphone mode, and accelerometer movements
  * are merged into the same stream. Each merged event keeps its source.
  *
- * - Scale: accelerometer intensities are rescaled so their median matches the sound movements' median, so the
- *   timeline's per-night normalisation treats both alike. With no sound movements the factor is 1.
+ * - Scale: accelerometer intensities are rescaled so their median matches the sound movements' median, so restlessness
+ *   means the same for both. With no sound movements the factor is 1.
  * - Duplicates: one body movement is often both heard and felt. An accelerometer movement within [windowMs] of a
  *   sound movement is folded into it (the stronger intensity wins, the event stays MIC); the rest are kept as ACCEL.
  */

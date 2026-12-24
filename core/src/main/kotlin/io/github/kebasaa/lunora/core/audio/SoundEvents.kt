@@ -34,6 +34,10 @@ data class SoundEvent(
     val endMs: Long,
     val meanConf: Double,
     val detector: String = "dsp",
+    /** How far the sound rises above the background, in dB (movements and snores). */
+    val rise: Double? = null,
+    /** Share of its energy above 4 kHz (movements): sounds from further away are duller. */
+    val highShare: Double? = null,
 ) {
     val durationS: Double get() = (endMs - startMs) / 1000.0
     val score: Double get() = meanConf * durationS

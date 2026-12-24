@@ -230,7 +230,7 @@ private fun NightDetails(s: SessionEntity, onDeleted: () -> Unit) {
     LaunchedEffect(s.updatedMs, s.timeAsleep, s.sleepQuality) {
         withContext(Dispatchers.IO) {
             segments = app.db.sessions().segments(id).map { Segment(it.startMs, it.endMs, Stage.valueOf(it.stage)) }
-            movements = app.db.sessions().events(id, listOf("movement", "movementDelayed")).map { Movement(it.timeMs, (it.value ?: 0f).toDouble(), it.type == "movementDelayed") }
+            movements = app.repo.movements(id)
         }
     }
     var reload by remember { mutableStateOf(0) }

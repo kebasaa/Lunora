@@ -59,39 +59,56 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         io.launch { runCatching { HealthSync(c).writeSession(id) } }
     }
 
-    /** 02 §6.3: re-analyse nights stored by an older analysis version (runs once per upgrade). */
+    /** 02 §6.3: if nights were stored by an older analysis version, analyse all of them again (runs once per upgrade). */
     suspend fun repairOutdated() {
         val current = setOf(LegacyTimeline.VERSION, HeuristicStager.VERSION)
-        db.sessions().allStopped().filter { it.endMs != null && it.analysisVersion != "imported" && it.analysisVersion !in current }.forEach { runCatching { analyze(it.id) } }
+        if (analysable().any { it.analysisVersion !in current }) reanalyseAll()
+    }
+
+    private suspend fun analysable() = db.sessions().allStopped().filter { it.endMs != null && it.analysisVersion != "imported" }
+
+    /** Analyses every night again, oldest first. What is "usual" is learned anew, because old numbers don't compare with new ones. */
+    suspend fun reanalyseAll() {
+        db.baselines().deleteAll()
+        analysable().sortedBy { it.startMs }.forEach { runCatching { analyze(it.id, countAgain = true) } }
+    }
+
+    /** The night's movements as the analysis sees them: noise left out, and one stream if two sensors were used (04 §1). */
+    suspend fun movements(id: String): List<Movement> {
+        val s = db.sessions().get(id) ?: return emptyList()
+        return movements(db.sessions().events(id, listOf("movement", "movementDelayed")), s.movementSource != "accelerometer")
+    }
+
+    private fun movements(events: List<EventEntity>, soundBased: Boolean): List<Movement> {
+        val stored = LegacyTimeline.strong(events.filter { it.type == "movement" || it.type == "movementDelayed" }.map {
+            Movement(it.timeMs, (it.value ?: 0f).toDouble(), it.type == "movementDelayed",
+                if (!soundBased || it.meta?.contains("accel") == true) MovementSource.ACCEL else MovementSource.MIC)
+        })
+        return if (soundBased) MovementFusion.fuse(stored) else stored
     }
 
     /** (Re-)analyse a stopped night from its stored events (04, 06). */
-    suspend fun analyze(id: String) {
+    suspend fun analyze(id: String, countAgain: Boolean = false) {
         val dao = db.sessions()
         val s = dao.get(id) ?: return
         if (s.analysisVersion == "imported") return // summary-only nights from another app have nothing to analyse
         val end = s.endMs ?: return
         val events = dao.events(id)
         val soundBased = s.movementSource != "accelerometer"
-        val stored = events.filter { it.type == "movement" || it.type == "movementDelayed" }.map {
-            Movement(it.timeMs, (it.value ?: 0f).toDouble(), it.type == "movementDelayed",
-                if (it.meta?.contains("accel") == true) MovementSource.ACCEL else MovementSource.MIC)
-        }
-        // Hybrid nights (and microphone nights with a motion fallback after a restart): one fused stream (04 §1).
-        val movements = if (soundBased) MovementFusion.fuse(stored) else stored
-        val timeline = LegacyTimeline.compute(movements, s.startMs, end, soundBased)
-        var segments: List<Segment> = timeline.segments(s.startMs, end)
-        var version = LegacyTimeline.VERSION
+        val movements = movements(events, soundBased)
         val sounds = dao.soundEvents(id).map { SoundEvent(SoundClass.valueOf(it.cls), it.startMs, it.endMs, it.confidence.toDouble(), it.detector) }
         val breathing = events.filter { it.type == "breathing" }.map { e ->
             e.timeMs to BreathingRate.Estimate(e.value?.toDouble(), e.meta?.toDoubleOrNull() ?: 0.0)
         }
+        val timeline = LegacyTimeline.compute(
+            movements, s.startMs, end, soundBased,
+            talks = sounds.filter { it.cls == SoundClass.TALKING }.map { it.startMs to it.score }, upAt = s.firedAtMs,
+        )
+        var segments: List<Segment> = timeline.segments()
+        var version = LegacyTimeline.VERSION
         if (settings.sleepStages && soundBased && timeline.asleep.isNotEmpty()) {
             val n = HeuristicStager.epochCount(s.startMs, end)
-            val awake = BooleanArray(n) { e ->
-                val t = s.startMs + e * HeuristicStager.EPOCH_MS + HeuristicStager.EPOCH_MS / 2
-                timeline.asleep.none { (a, b) -> t in a until b }
-            }
+            val awake = BooleanArray(n) { e -> timeline.isAwake(s.startMs + e * HeuristicStager.EPOCH_MS) }
             val f = HeuristicStager.features(
                 s.startMs, end, movements,
                 breathing.map { (t, b) -> t to b.bpm?.takeIf { b.confidence >= BreathingRate.MIN_CONFIDENCE } },
@@ -124,7 +141,7 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
             updatedMs = System.currentTimeMillis(),
         )
         // A night counts once towards "usual"; analysing it again must not add it a second time.
-        dao.upsert(computeMetrics(base, movements.size, alreadyCounted = s.movementsPerHour != null))
+        dao.upsert(computeMetrics(base, movements.size, alreadyCounted = !countAgain && s.movementsPerHour != null))
     }
 
     /** Metrics that depend on history (06): quality, consistency, goal. */

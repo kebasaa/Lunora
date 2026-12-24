@@ -274,7 +274,7 @@ private fun AboutPage(onBack: () -> Unit) = Page("About Lunora", onBack) {
     if (dev) Section("Developer options") {
         Text("Killed sessions so far: ${s.killedSessions}")
         Text("Motion calibration: ${s.accelCalibration ?: "default"}")
-        TextButton(onClick = { app.appScope.launch(Dispatchers.IO) { app.db.sessions().allStopped().forEach { app.repo.analyze(it.id) } }; message = "Re-analysing all nights." }) {
+        TextButton(onClick = { app.appScope.launch(Dispatchers.IO) { app.repo.reanalyseAll() }; message = "Re-analysing all nights." }) {
             Text("Re-analyse all nights")
         }
     }

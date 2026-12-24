@@ -58,7 +58,7 @@ class TimelineTest {
         assertTrue("asleep ${asleep / min} min", asleep in 5 * h..7 * h + 30 * min)
         val onset = r.asleep.first().first
         assertTrue("onset ${onset / min} min", onset in 30 * min..90 * min)
-        val segs = r.segments(0, end)
+        val segs = r.segments()
         assertEquals(0L, segs.first().startMs)
         assertEquals(end, segs.last().endMs)
         for (i in 1 until segs.size) assertEquals(segs[i - 1].endMs, segs[i].startMs)
@@ -66,8 +66,50 @@ class TimelineTest {
 
     @Test fun accelerometerModeAlsoWorks() {
         val r = LegacyTimeline.compute(night(), 0, 8 * h, soundBased = false)
-        assertTrue(r.curve.size == LegacyTimeline.POINTS)
-        assertTrue(r.decisions.take(4).none { it })
+        assertTrue(r.awake.take(5).all { it })
+        assertEquals(1, r.asleep.size)
+    }
+
+    /** Awake minutes between falling asleep and getting up. */
+    private fun awakeInTheNight(r: LegacyTimeline.Result): Int {
+        val a = r.awake.toList()
+        return a.subList(a.indexOf(false), a.lastIndexOf(false) + 1).count { it }
+    }
+
+    private fun calmNight() = night().filter { it.timeMs < 30 * min || it.timeMs > 7 * h + 30 * min }
+
+    @Test fun aCalmNightHasNoAwakeTime() {
+        assertEquals(0, awakeInTheNight(LegacyTimeline.compute(calmNight(), 0, 8 * h, soundBased = true)))
+        assertEquals(0, awakeInTheNight(LegacyTimeline.compute(night(), 0, 8 * h, soundBased = true)))
+        assertEquals(0, awakeInTheNight(LegacyTimeline.compute(emptyList(), 0, 8 * h, soundBased = true)))
+    }
+
+    @Test fun onlyLastingActivityIsAwake() {
+        // One long movement and a pair of short ones: restless, not awake.
+        val restless = calmNight() + listOf(Movement(3 * h, 12.0), Movement(4 * h, 2.0), Movement(4 * h + min, 2.0))
+        assertEquals(0, awakeInTheNight(LegacyTimeline.compute(restless, 0, 8 * h, soundBased = true)))
+        // Ten minutes with movement in each: awake, and only then.
+        val up = calmNight() + (0 until 10).map { Movement(3 * h + it * min, 4.0) }
+        val r = LegacyTimeline.compute(up, 0, 8 * h, soundBased = true)
+        assertEquals(10, awakeInTheNight(r))
+        assertTrue(r.isAwake(3 * h + 5 * min) && !r.isAwake(3 * h - 5 * min))
+    }
+
+    @Test fun weakMovementsOfOlderNightsAreIgnored() {
+        val noise = (0 until 3_000).map { Movement(it * 9_000L, 0.3) }
+        assertTrue(LegacyTimeline.strong(noise).isEmpty())
+        assertEquals(1, LegacyTimeline.strong(listOf(Movement(0, 0.07, source = MovementSource.ACCEL))).size)
+    }
+
+    @Test fun theNightEndsWhenTheAlarmRings() {
+        val r = LegacyTimeline.compute(calmNight().filter { it.timeMs < h }, 0, 8 * h, soundBased = true, upAt = 7 * h + 50 * min)
+        assertEquals(7 * h + 50 * min, r.asleep.last().second)
+    }
+
+    @Test fun talkingBeforeSleepIsAwake() {
+        val talks = (0 until 40).map { it * min to 5.0 }
+        val r = LegacyTimeline.compute(emptyList(), 0, 8 * h, soundBased = true, talks = talks)
+        assertEquals(40 * min, r.asleep.first().first)
     }
 
     @Test fun wavyCurve() {
@@ -93,7 +135,7 @@ class StagerTest {
         val awake = BooleanArray(n) { it < 40 || it > n - 20 }
         val st = HeuristicStager.stage(f, awake, onsetEpoch = 40)
         assertEquals(n, st.size)
-        for (i in n - 6 until n) assertEquals(Stage.AWAKE, st[i])
+        for (i in 0 until n) assertEquals("epoch $i", awake[i], st[i] == Stage.AWAKE)
         for (i in 0 until 40 + 120) assertTrue(st[i] != Stage.REM)
         for (i in n - 180 until n) assertTrue(st[i] != Stage.DEEP)
         val segs = HeuristicStager.toSegments(st, start, end)

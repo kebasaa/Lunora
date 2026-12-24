@@ -194,6 +194,53 @@ class BreathingTest {
 }
 
 class NightPipelineTest {
+    /** Movements found in [seconds] of sound; [level] gives the loudness of the white noise at each time. */
+    private fun movements(seconds: Int, seed: Int = 11, level: (Double) -> Double): List<SoundEvent> {
+        val found = ArrayList<SoundEvent>()
+        val pipe = NightPipeline(0, 7.19, object : PipelineListener {
+            override fun onMovement(e: MovementEvent, sound: SoundEvent) { found += sound }
+        }, clipsAllowed = { false })
+        val r = Random(seed)
+        val frame = FloatArray(4410)
+        for (f in 0 until seconds * 10) {
+            for (i in frame.indices) frame[i] = (r.nextDouble(-1.0, 1.0) * level(f / 10.0 + i / 44_100.0)).toFloat()
+            pipe.frame(frame, frame.size, f * 100L, f * 100L + 100)
+        }
+        pipe.finish(seconds * 1000L)
+        return found
+    }
+
+    @Test fun noiseAloneIsNoMovement() = assertEquals(0, movements(150) { 0.001 }.size)
+
+    @Test fun aNewBackgroundIsNoMovement() {
+        assertEquals(0, movements(150) { t -> if (t < 60) 0.001 else 0.004 }.size)
+        assertEquals(0, movements(150) { t -> if (t < 60) 0.004 else 0.001 }.size)
+        // Slowly rising, four times as loud after two and a half minutes.
+        assertEquals(0, movements(150) { t -> 0.001 * (1 + 3 * t / 150) }.size)
+    }
+
+    @Test fun movementsAreStillFoundAfterTheBackgroundChanged() {
+        val m = movements(150) { t -> if (t in 100.0..101.0) 0.1 else if (t < 60) 0.001 else 0.004 }
+        assertEquals(1, m.size)
+        assertEquals(100_000.0, m[0].startMs.toDouble(), 300.0)
+    }
+
+    @Test fun shortSoundsAreDroppedAndBurstsMerged() {
+        val m = movements(120) { t ->
+            when {
+                t in 50.0..50.2 -> 0.1 // a click
+                t in 70.0..71.0 || t in 73.0..74.0 -> 0.1 // one movement with a pause
+                else -> 0.001
+            }
+        }
+        assertEquals(1, m.size)
+        assertEquals(4.0, m[0].durationS, 0.3)
+        assertEquals("time spent moving, without the pause", 2.0, m[0].score, 0.3)
+        assertTrue(m[0].rise!! > 20)
+    }
+
+    @Test fun aHumThatComesAndGoesIsNoMovement() = assertEquals(0, movements(120) { t -> if (t in 60.0..64.0) 0.004 else 0.001 }.size)
+
     @Test fun rustleBurstsBecomeMovements() {
         val moves = ArrayList<MovementEvent>()
         val pipe = NightPipeline(0, 7.19, object : PipelineListener {
