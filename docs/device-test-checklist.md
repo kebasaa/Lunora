@@ -102,3 +102,6 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 ## 11. Export and import
 - [ ] Export the full zip with audio, erase all, then import it. Nights, notes, clips and corrections come back.
 - [ ] Export CSV and open it in a spreadsheet.
+
+## 12. Support page
+- [ ] Profile → Support this app: all three links open the right page in the browser.

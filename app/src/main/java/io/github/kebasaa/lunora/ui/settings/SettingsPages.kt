@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
 import io.github.kebasaa.lunora.BuildConfig
@@ -47,6 +52,7 @@ import io.github.kebasaa.lunora.ui.ConfirmDialog
 import io.github.kebasaa.lunora.ui.MessageDialog
 import io.github.kebasaa.lunora.ui.Page
 import io.github.kebasaa.lunora.ui.Section
+import io.github.kebasaa.lunora.ui.SettingRow
 import io.github.kebasaa.lunora.ui.SwitchRow
 import io.github.kebasaa.lunora.ui.Toggle
 import io.github.kebasaa.lunora.ui.fmtMinutes
@@ -59,6 +65,11 @@ import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
+
+// The same addresses are in README.md and .github/FUNDING.yml.
+private const val SPONSORS_URL = "https://github.com/sponsors/kebasaa"
+private const val COFFEE_URL = "https://buymeacoffee.com/kebasaa"
+private const val PAYPAL_URL = "https://paypal.me/kebasaa"
 
 /** The pages behind the rows of the profile tab. */
 @Composable
@@ -73,6 +84,7 @@ fun SettingsPage(name: String, onBack: () -> Unit) {
         "weather" -> WeatherPage(onBack)
         "health" -> HealthPage(onBack)
         "data" -> DataPage(onBack)
+        "support" -> SupportPage(onBack)
         else -> AboutPage(onBack)
     }
 }
@@ -258,6 +270,26 @@ private fun HealthPage(onBack: () -> Unit) = Page("Health Connect", onBack) {
     MessageDialog(message) { message = null }
 }
 
+/** Links for donations. They must never unlock anything in the app. */
+@Composable
+private fun SupportPage(onBack: () -> Unit) = Page("Support this app", onBack) {
+    val uriHandler = LocalUriHandler.current
+    var message by remember { mutableStateOf<String?>(null) }
+    fun openLink(url: String) {
+        // Fails if the phone has no app that opens web links.
+        runCatching { uriHandler.openUri(url) }.onFailure { message = "The link couldn't be opened. The address is $url" }
+    }
+    Section {
+        Text("Lunora is free, and every feature stays free. If you like it, you can support its development. This unlocks nothing extra. The links open in your browser.")
+    }
+    Section {
+        SettingRow(Icons.Filled.Favorite, "GitHub Sponsors") { openLink(SPONSORS_URL) }
+        SettingRow(Icons.Filled.LocalCafe, "Buy Me a Coffee") { openLink(COFFEE_URL) }
+        SettingRow(Icons.Filled.CreditCard, "PayPal") { openLink(PAYPAL_URL) }
+    }
+    MessageDialog(message) { message = null }
+}
+
 @Composable
 private fun AboutPage(onBack: () -> Unit) = Page("About Lunora", onBack) {
     val app = LunoraApp.instance
@@ -265,8 +297,10 @@ private fun AboutPage(onBack: () -> Unit) = Page("About Lunora", onBack) {
     var message by remember { mutableStateOf<String?>(null) }
     var devTaps by remember { mutableIntStateOf(0) }
     var dev by remember { mutableStateOf(s.developer) }
+    // "0.2.0 beta", or "0.2.0 beta (debug)" in a debug build, where the version name ends in "-debug".
+    val version = BuildConfig.VERSION_NAME.removeSuffix("-debug") + " beta" + if (BuildConfig.DEBUG) " (debug)" else ""
     Section {
-        Text("Lunora ${BuildConfig.VERSION_NAME} · free software under the GPL-3.0", Modifier.clickable {
+        Text("Lunora $version · free software under the GPL-3.0", Modifier.clickable {
             devTaps++; if (devTaps >= 7) { dev = true; s.developer = true }
         })
         Text("No accounts, no ads, no analytics. Your nights never leave the phone unless you export or share them.",

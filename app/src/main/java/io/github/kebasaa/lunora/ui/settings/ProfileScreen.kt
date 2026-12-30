@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.AutoGraph
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Hotel
@@ -98,6 +99,7 @@ fun ProfileScreen(modifier: Modifier, open: (String) -> Unit) {
             SettingRow(Icons.Filled.Save, "Your data", "Export, import, erase", tint = Moon) { open("settings:data") }
             SettingRow(Icons.Filled.Lock, "Privacy", tint = Moon) { open("privacy") }
             SettingRow(Icons.Filled.Info, "About and clock format", tint = Moon) { open("settings:about") }
+            SettingRow(Icons.Filled.Favorite, "Support this app", tint = Moon) { open("settings:support") }
         }
     }
 }
