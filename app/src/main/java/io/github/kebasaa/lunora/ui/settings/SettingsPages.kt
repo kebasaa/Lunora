@@ -47,6 +47,7 @@ import io.github.kebasaa.lunora.tracking.NightMode
 import io.github.kebasaa.lunora.ui.Choice
 import io.github.kebasaa.lunora.ui.Confirm
 import io.github.kebasaa.lunora.ui.ConfirmDialog
+import io.github.kebasaa.lunora.ui.MEDICAL_NOTICE
 import io.github.kebasaa.lunora.ui.MessageDialog
 import io.github.kebasaa.lunora.ui.Page
 import io.github.kebasaa.lunora.ui.Section
@@ -272,7 +273,7 @@ private fun AboutPage(onBack: () -> Unit) = Page("About Lunora", onBack) {
     var message by remember { mutableStateOf<String?>(null) }
     var devTaps by remember { mutableIntStateOf(0) }
     var dev by remember { mutableStateOf(s.developer) }
-    // "0.2.0 beta", or "0.2.0 beta (debug)" in a debug build, where the version name ends in "-debug".
+    // "0.3.0 beta", or "0.3.0 beta (debug)" in a debug build, where the version name ends in "-debug".
     val version = BuildConfig.VERSION_NAME.removeSuffix("-debug") + " beta" + if (BuildConfig.DEBUG) " (debug)" else ""
     Section {
         Text("Lunora $version · free software under the GPL-3.0", Modifier.clickable {
@@ -280,6 +281,9 @@ private fun AboutPage(onBack: () -> Unit) = Page("About Lunora", onBack) {
         })
         Text("No accounts, no ads, no analytics. Your nights never leave the phone unless you export or share them.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Section("Not a medical device") {
+        Text(MEDICAL_NOTICE, style = MaterialTheme.typography.bodyMedium)
     }
     Section { Choice("Clock", listOf("system" to "System", "12" to "12 h", "24" to "24 h"), s.timeFormat) { s.timeFormat = it } }
     if (dev) Section("Developer options") {
