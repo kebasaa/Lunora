@@ -2,6 +2,7 @@ name: Android build
 
 # Runs only when started by hand (Actions → Android build → Run workflow) or when a
 # version tag (v*) is pushed. A tag build attaches the APK to the GitHub release.
+# With the signing secrets it also builds the .aab file for Google Play (docs/play-store/upload-key.md).
 on:
   workflow_dispatch:
   push:
@@ -64,7 +65,8 @@ jobs:
             core/build/reports/
 
   release:
-    # Signed release APK when the four LUNORA_KEY* secrets exist; otherwise the debug APK is used.
+    # Signed release APK and .aab when the four LUNORA_KEY* secrets exist; otherwise the debug APK is used.
+    # The .aab is only an artifact of the run: it is uploaded to Google Play by hand.
     # On a v* tag the chosen APK is attached to the GitHub release (created if it doesn't exist).
     needs: build
     runs-on: ubuntu-latest
@@ -91,7 +93,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         if: env.HAS_SIGNING == 'true'
 
-      - name: Build signed release APK
+      - name: Build signed release APK and app bundle
         if: env.HAS_SIGNING == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.LUNORA_KEYSTORE_BASE64 }}
@@ -101,7 +103,7 @@ jobs:
         run: |
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           export LUNORA_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon assembleRelease bundleRelease
           rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Upload signed release APK
@@ -110,6 +112,14 @@ jobs:
         with:
           name: lunora-release-apk
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload signed app bundle for Google Play
+        if: env.HAS_SIGNING == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: lunora-release-aab
+          path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
 
       - name: Fetch debug APK (no signing secrets)
