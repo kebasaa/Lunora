@@ -4,7 +4,7 @@
 
 Lunora (from *Luna* and *Aurora*) is a free, open-source smart alarm for Android. It wakes you at a light moment inside a time window you choose, tracks your sleep if you let it, and records short clips of snoring, sleep talking and other night sounds that you can play back and export. All features are available to everyone. There are no accounts, ads, trackers or subscriptions, and your data stays on your phone.
 
-> **Status:** early development (0.2.0). The app has been tried for one night on one phone, and 0.2.0 fixes what that night showed. Its logic is unit-tested, but sleep phases, awake times and snoring have not been checked over several nights yet. Expect rough edges.
+> **Beta software (0.2.0).** Lunora is still being tested, so expect bugs and changes. Sleep phases, awake times and snoring are estimates that haven't been checked over several nights yet. Set a second alarm when it really matters that you wake up, and export your nights before you update.
 
 ## Features
 
@@ -98,6 +98,14 @@ To build locally you need JDK 17 and the Android SDK:
 | `docs/content-licences.md` | Licences of bundled content |
 
 Built with Kotlin, Jetpack Compose with Material 3, Room, and LiteRT (TensorFlow Lite) for the sound classifier.
+
+## Support Lunora
+
+Lunora is free, and every feature stays free. If you like it, you can support its development. This is voluntary and unlocks nothing extra.
+
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/kebasaa)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/kebasaa)
+[![PayPal](https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/kebasaa)
 
 ## Licence
 
