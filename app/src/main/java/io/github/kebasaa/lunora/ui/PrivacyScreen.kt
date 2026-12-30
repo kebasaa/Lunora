@@ -5,7 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 
-/** Google Play asks for the first sentence word for word, here and in the store entry. */
+/** Google Play asks health apps for a notice like the first sentence, also in the store entry (docs/play-store/listing.md). */
 const val MEDICAL_NOTICE = "Lunora is not a medical device and does not diagnose, treat, cure or prevent any medical condition. " +
     "Sleep phases, snoring and breathing are estimates. If you sleep badly, stop breathing at night or are very tired during the day, please see a doctor."
 
