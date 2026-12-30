@@ -52,6 +52,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: lunora-debug-apk
+          retention-days: 7
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
@@ -60,6 +61,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: reports
+          retention-days: 3
           path: |
             app/build/reports/
             core/build/reports/
@@ -111,6 +113,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: lunora-release-apk
+          retention-days: 14
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
@@ -119,6 +122,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: lunora-release-aab
+          retention-days: 14
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
 
