@@ -4,7 +4,7 @@
 
 Lunora (from *Luna* and *Aurora*) is a free, open-source smart alarm for Android. It wakes you at a light moment inside a time window you choose, tracks your sleep if you let it, and records short clips of snoring, sleep talking and other night sounds that you can play back and export. All features are available to everyone. There are no accounts, ads, trackers or subscriptions, and your data stays on your phone.
 
-> **Beta software (0.3.0).** Lunora is still being tested, so expect bugs and changes. Sleep phases, awake times and snoring are estimates that haven't been checked over several nights yet. Set a second alarm when it really matters that you wake up, and export your nights before you update.
+> **Beta software (0.9.0).** Lunora is still being tested, so expect bugs and changes. Sleep phases, awake times and snoring are estimates that haven't been checked over several nights yet. Set a second alarm when it really matters that you wake up, and export your nights before you update.
 
 ## Features
 
@@ -66,10 +66,8 @@ Lunora is not a medical device and does not diagnose, treat, cure or prevent any
 
 Lunora isn't in Google Play yet; that is being prepared. APKs are published on the [Releases page](https://github.com/kebasaa/Lunora/releases):
 
-1. Download the `.apk` file from the latest release.
+1. Download the `.apk` file from the newest release.
 2. Install it on your phone (Android 10 or newer). You may need to allow installs from unknown sources.
-
-Until signing keys are set up, releases carry a debug build (`-debug.apk`).
 
 **The versions from GitHub and from Google Play can't update each other,** because they are signed with different keys. The debug build is even a separate app next to the other one. To change from one to the other without losing your nights:
 
@@ -85,13 +83,9 @@ For reliable overnight tracking, exclude Lunora from battery optimisation, allow
 APKs are built by GitHub Actions (`.github/workflows/android.yml`), which runs lint, the unit tests and `assembleDebug`. It does not run on ordinary pushes or pull requests, only:
 
 - **On demand:** Actions → *Android build* → *Run workflow*. The APK is then in the draft release *Test build* under Releases, which only people with write access can see.
-- **On a release tag:** pushing a tag such as `v0.1.0` builds the app and attaches the APK to the matching GitHub release, which is created if it doesn't exist yet. The release APK is signed when the four `LUNORA_KEY*` secrets are set in the repository; otherwise the debug APK is attached.
+- **For a release:** publishing a release on GitHub, with a new tag such as `v0.9.0`, builds the app and attaches the APK to it after about 15 minutes. The tag must match `versionName` in `app/build.gradle.kts`. The APK is signed when the four `LUNORA_KEY*` secrets are set in the repository; otherwise the debug APK is attached.
 
 With these secrets, every run also builds the signed app bundle (`.aab`) for Google Play, in the same draft. How to create the key and the secrets: [`docs/play-store/upload-key.md`](docs/play-store/upload-key.md).
-
-```bash
-git tag v0.1.0 && git push origin v0.1.0
-```
 
 To build locally you need JDK 17 and the Android SDK:
 

@@ -93,6 +93,6 @@ The answer usually comes within 7 days.
 
 ## Later versions
 
-1. Raise `versionCode` in `app/build.gradle.kts`, build, upload to the closed test first.
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, build, upload to the closed test first.
 2. If the app then handles data differently: change `docs/privacy.md`, `PrivacyScreen.kt` and the data safety form together.
 3. A new permission or service type needs new answers in **App content**. A test in the app fails if a permission is added, as a reminder.

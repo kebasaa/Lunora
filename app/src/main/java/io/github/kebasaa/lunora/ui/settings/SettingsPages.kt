@@ -274,7 +274,7 @@ private fun AboutPage(onBack: () -> Unit) = Page("About Lunora", onBack) {
     var message by remember { mutableStateOf<String?>(null) }
     var devTaps by remember { mutableIntStateOf(0) }
     var dev by remember { mutableStateOf(s.developer) }
-    // "0.3.0 beta", or "0.3.0 beta (debug)" in a debug build, where the version name ends in "-debug".
+    // "0.9.0 beta", or "0.9.0 beta (debug)" in a debug build, where the version name ends in "-debug".
     val version = BuildConfig.VERSION_NAME.removeSuffix("-debug") + " beta" + if (BuildConfig.DEBUG) " (debug)" else ""
     Section {
         Text("Lunora $version · free software under the GPL-3.0", Modifier.clickable {

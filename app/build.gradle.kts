@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.kebasaa.lunora"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.9.0"
     }
 
     signingConfigs {
@@ -74,7 +74,7 @@ android {
     androidResources { noCompress += "tflite" }
 }
 
-// Lunora-v0.3.0-debug.apk or Lunora-v0.3.0.apk; versionName already includes the "-debug" suffix.
+// Lunora-v0.9.0-debug.apk or Lunora-v0.9.0.apk; versionName already includes the "-debug" suffix.
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
