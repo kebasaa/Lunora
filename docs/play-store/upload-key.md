@@ -59,16 +59,17 @@ GitHub never shows a secret again, not even to you. If something is wrong, enter
 
 ## 5. Build the file
 
-1. On GitHub: **Actions** → on the left **Android build** → **Run workflow** → choose the branch → green **Run workflow**.
-2. Wait until both jobs have a green tick. If one is red, open it and copy the last lines.
-3. Open <https://github.com/kebasaa/Lunora/releases>. The draft **Test build** has these files, with the current version number. If you don't see them, click **Assets**.
+The signed files are built when you publish a release:
+
+1. On GitHub: **Releases** → **Draft a new release**. Enter a new tag with the version of the app, for example `v0.9.0`, target `main`, a title and a few notes.
+2. For a beta version, tick **Set as a pre-release**. Then **Publish release**.
+3. After about 15 minutes, the release has these files under **Assets**:
    - `Lunora-v0.9.0.aab`: for Google Play
    - `Lunora-v0.9.0.apk`: the signed app for installing by hand
-   - `Lunora-v0.9.0-debug.apk`: the test version
 
-Only you can see this draft. **Don't publish it:** the next build replaces it.
+If they don't appear, look under **Actions** and copy the last lines of the red step. If there is only a file ending in `-debug.apk`, one of the four secrets is missing or its name is wrong.
 
-If the `.aab` file is missing, one of the four secrets is missing or its name is wrong.
+A build started by hand (**Actions** → **Android build** → **Run workflow**) only makes a test version, under **Artifacts** on the page of that run. It is a separate app next to the normal one.
 
 ## Each new version
 

@@ -1,40 +1,35 @@
 name: Android build
 
-# Runs only when started by hand (Actions → Android build → Run workflow) or when a release is
-# published on GitHub, also a pre-release. It then attaches the APK to that release.
-# Every run puts its files in the draft release "Test build", which only people with write access
-# can see. Not saved as artifacts: those share 500 MB with all other repositories of the account.
-# With the signing secrets it also builds the .aab file for Google Play (docs/play-store/upload-key.md).
+# Runs only when a release is published on GitHub, also a pre-release, or when started by hand
+# (Actions → Android build → Run workflow).
+# - Release: builds the signed APK and the signed .aab for Google Play and attaches both to the release.
+# - By hand: offers the debug APK under Artifacts, for a week.
+# Signing needs four secrets, see docs/play-store/upload-key.md.
 on:
-  workflow_dispatch:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # to attach the files to a release
 
-# One run at a time, because all of them write to the same draft.
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
-
-env:
-  DRAFT: test-build
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    # Not for the draft itself, if it was published by mistake.
-    if: github.event.release.tag_name != 'test-build'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: write
+    timeout-minutes: 60
+    env:
+      IS_RELEASE: ${{ github.event_name == 'release' }}
+      HAS_SIGNING: ${{ secrets.LUNORA_KEYSTORE_BASE64 != '' && secrets.LUNORA_KEYSTORE_PASSWORD != '' && secrets.LUNORA_KEY_ALIAS != '' && secrets.LUNORA_KEY_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v7
 
       # v0.9.0, v0.9 and v0.9.0-beta all fit the version 0.9.0.
       - name: Compare the release's tag with the app's version
-        if: github.event_name == 'release'
+        if: env.IS_RELEASE == 'true'
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
@@ -72,65 +67,8 @@ jobs:
       - name: Assemble debug APK
         run: ./gradlew --no-daemon assembleDebug
 
-      # Replaces the draft of the previous run, so that it never holds files of two versions.
-      - name: Save debug APK in the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          draft=$(gh release view "$DRAFT" --json isDraft --jq .isDraft 2>/dev/null || true)
-          if [ "$draft" = "true" ]; then
-            gh release delete "$DRAFT" --yes
-          elif [ "$draft" = "false" ]; then
-            echo "::error::The release $DRAFT was published. Delete it on GitHub, then run the build again."
-            exit 1
-          fi
-          gh release create "$DRAFT" app/build/outputs/apk/debug/*.apk --draft --title "Test build" \
-            --notes "Built from $GITHUB_REF_NAME, commit $GITHUB_SHA. Don't publish this draft: the next build replaces it."
-
-      - name: Upload reports
-        if: failure()
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
-        with:
-          name: reports
-          retention-days: 3
-          path: |
-            app/build/reports/
-            core/build/reports/
-
-  release:
-    # Signed release APK and .aab when the four LUNORA_KEY* secrets exist; otherwise the debug APK is used.
-    # The .aab is only in the draft release: it is uploaded to Google Play by hand.
-    # For a published release, the APK is attached to it.
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    env:
-      HAS_SIGNING: ${{ secrets.LUNORA_KEYSTORE_BASE64 != '' && secrets.LUNORA_KEYSTORE_PASSWORD != '' && secrets.LUNORA_KEY_ALIAS != '' && secrets.LUNORA_KEY_PASSWORD != '' }}
-      IS_RELEASE: ${{ github.event_name == 'release' }}
-    steps:
-      - name: Nothing to do
-        if: env.HAS_SIGNING != 'true' && env.IS_RELEASE != 'true'
-        run: echo "No signing secrets and not a release; the debug APK in the draft release is the result of this run."
-
-      - uses: actions/checkout@v7
-        if: env.HAS_SIGNING == 'true' || env.IS_RELEASE == 'true'
-
-      - uses: actions/setup-java@v6
-        if: env.HAS_SIGNING == 'true'
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - uses: gradle/actions/setup-gradle@v6
-        if: env.HAS_SIGNING == 'true'
-
       - name: Build signed release APK and app bundle
-        if: env.HAS_SIGNING == 'true'
+        if: env.IS_RELEASE == 'true' && env.HAS_SIGNING == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.LUNORA_KEYSTORE_BASE64 }}
           LUNORA_KEYSTORE_PASSWORD: ${{ secrets.LUNORA_KEYSTORE_PASSWORD }}
@@ -142,34 +80,43 @@ jobs:
           ./gradlew --no-daemon assembleRelease bundleRelease
           rm -f "$RUNNER_TEMP/release.jks"
 
-      # The bundle gets the name of the APK: Lunora-v0.9.0.aab.
-      - name: Save signed APK and app bundle in the draft release
-        if: env.HAS_SIGNING == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          apk=$(ls app/build/outputs/apk/release/*.apk | head -n1)
-          aab="$RUNNER_TEMP/$(basename "$apk" .apk).aab"
-          cp app/build/outputs/bundle/release/*.aab "$aab"
-          gh release upload "$DRAFT" "$apk" "$aab" --clobber
-
-      - name: Fetch debug APK (no signing secrets)
-        if: env.IS_RELEASE == 'true' && env.HAS_SIGNING != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh release download "$DRAFT" --pattern '*-debug.apk' --dir app/build/outputs/apk/debug
-
-      # The file already has the version in its name: Lunora-v0.9.0.apk, or Lunora-v0.9.0-debug.apk.
-      - name: Attach APK to the published release
+      # The APKs already have the version in their name; the bundle gets the same: Lunora-v0.9.0.aab.
+      - name: Attach the files to the release
         if: env.IS_RELEASE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          if [ "$HAS_SIGNING" = "true" ]; then kind=release; else kind=debug; fi
-          gh release upload "$TAG" app/build/outputs/apk/$kind/*.apk --clobber
+          if [ "$HAS_SIGNING" = "true" ]; then
+            apk=$(ls app/build/outputs/apk/release/*.apk | head -n1)
+            aab="$RUNNER_TEMP/$(basename "$apk" .apk).aab"
+            cp app/build/outputs/bundle/release/*.aab "$aab"
+            gh release upload "$TAG" "$apk" "$aab" --clobber
+          else
+            echo "::warning::The signing secrets are missing, so the release gets the debug APK."
+            gh release upload "$TAG" app/build/outputs/apk/debug/*.apk --clobber
+          fi
+
+      # Artifacts count towards the account's 500 MB for GitHub Actions, so they go after a week. If that
+      # storage is full, only the upload fails, not the build. Files of a release don't count.
+      - name: Upload debug APK
+        if: env.IS_RELEASE != 'true'
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with:
+          name: lunora-debug-apk
+          retention-days: 7
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with:
+          name: reports
+          retention-days: 3
+          path: |
+            app/build/reports/
+            core/build/reports/

@@ -66,7 +66,7 @@ Lunora is not a medical device and does not diagnose, treat, cure or prevent any
 
 Lunora isn't in Google Play yet; that is being prepared. APKs are published on the [Releases page](https://github.com/kebasaa/Lunora/releases):
 
-1. Download the `.apk` file from the newest release.
+1. Download the `.apk` file from the newest release. The `.aab` file next to it is only for Google Play.
 2. Install it on your phone (Android 10 or newer). You may need to allow installs from unknown sources.
 
 **The versions from GitHub and from Google Play can't update each other,** because they are signed with different keys. The debug build is even a separate app next to the other one. To change from one to the other without losing your nights:
@@ -82,10 +82,10 @@ For reliable overnight tracking, exclude Lunora from battery optimisation, allow
 
 APKs are built by GitHub Actions (`.github/workflows/android.yml`), which runs lint, the unit tests and `assembleDebug`. It does not run on ordinary pushes or pull requests, only:
 
-- **On demand:** Actions → *Android build* → *Run workflow*. The APK is then in the draft release *Test build* under Releases, which only people with write access can see.
-- **For a release:** publishing a release on GitHub, with a new tag such as `v0.9.0`, builds the app and attaches the APK to it after about 15 minutes. The tag must match `versionName` in `app/build.gradle.kts`. The APK is signed when the four `LUNORA_KEY*` secrets are set in the repository; otherwise the debug APK is attached.
+- **For a release:** publishing a release on GitHub, with a new tag such as `v0.9.0`, builds the app and attaches the files to it after about 15 minutes: `Lunora-v0.9.0.apk` for the phone and `Lunora-v0.9.0.aab` for Google Play only. The tag must match `versionName` in `app/build.gradle.kts`.
+- **On demand:** Actions → *Android build* → *Run workflow*. The debug APK is then under *Artifacts* on the page of the run, for a week.
 
-With these secrets, every run also builds the signed app bundle (`.aab`) for Google Play, in the same draft. How to create the key and the secrets: [`docs/play-store/upload-key.md`](docs/play-store/upload-key.md).
+Releases are signed with the key in the four `LUNORA_KEY*` secrets of the repository; without them, a release gets the debug APK. How to create the key and the secrets: [`docs/play-store/upload-key.md`](docs/play-store/upload-key.md).
 
 To build locally you need JDK 17 and the Android SDK:
 

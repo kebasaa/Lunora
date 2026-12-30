@@ -28,7 +28,7 @@ This checks that the file is accepted and the version from Google Play works. No
 1. **Test and release → Testing → Internal testing**, tab **Testers** → **Create email list**. Give it a name, add your own Google address, **Save changes**, **Create**.
 2. Tick the list, enter `kebasaa.dev@gmail.com` for feedback, **Save**.
 3. **Create new release**. When asked about app signing, let Google create and keep the key. Nothing else to do there.
-4. Drag in the `.aab` file that you downloaded from GitHub.
+4. Drag in the `.aab` file. It is on the newest [release](https://github.com/kebasaa/Lunora/releases) on GitHub, under **Assets**.
 5. Release notes:
 
 ```text
@@ -93,6 +93,6 @@ The answer usually comes within 7 days.
 
 ## Later versions
 
-1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, build, upload to the closed test first.
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, publish a release on GitHub, and upload its `.aab` file to the closed test first.
 2. If the app then handles data differently: change `docs/privacy.md`, `PrivacyScreen.kt` and the data safety form together.
 3. A new permission or service type needs new answers in **App content**. A test in the app fails if a permission is added, as a reminder.
