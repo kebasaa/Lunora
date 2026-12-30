@@ -23,6 +23,7 @@ It also shows how you slept, and it does all of this on your phone. There is no 
 
 ALARM
 • Smart alarm with a window of 10 to 90 minutes, or a normal alarm at a fixed time
+• Usual wake-up times for each day of the week
 • Gentle start: the sound rises slowly
 • Your phone's alarm sounds, your own files or two calm built-in tones
 • Snooze with a button, by picking up the phone or by tapping it twice

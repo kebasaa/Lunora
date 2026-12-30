@@ -37,7 +37,16 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 - [ ] While it rings, `dumpsys activity services` shows the type **systemExempted** (API 34+; `types=00000400`).
 - [ ] Reboot with the alarm set, without unlocking and with unlocking: it rings once.
 
-## 1c. Charging
+## 1c. Usual wake-up times
+- [ ] After updating, with no usual times set, the wheel shows the same time as before.
+- [ ] Set Monday to Friday together, then one day differently, and switch one day off. In the evening the wheel shows tomorrow's time and "usual for" that day. After midnight it still does.
+- [ ] Change the time for tonight, close Lunora and open it again: the changed time is there, and the usual times are unchanged. After that time has passed, the usual time is suggested again.
+- [ ] Leave Lunora open in the background until the next day: the wheel shows the new day's time.
+- [ ] With an alarm set, change the usual times: the alarm stays (`dumpsys alarm`).
+- [ ] The widget and the tile show the same time as the wheel, and starting from them uses it.
+- [ ] The page fits with the largest system font, and TalkBack reads the day at each switch.
+
+## 1d. Charging
 - [ ] With tracking on and unplugged, Start asks to plug in. Plugging in starts the night. **Alarm only** sets the plain alarm, **Track anyway** starts tracking.
 - [ ] Unplug during the night: tracking goes on. Below 20 % (`adb shell dumpsys battery set level 15`, `dumpsys battery unplug`) the night is saved within 10 min, a notice appears, and the alarm stays set. Afterwards: `dumpsys battery reset`.
 

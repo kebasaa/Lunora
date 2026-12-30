@@ -27,6 +27,8 @@ class LunoraApp : Application() {
     var autoStart = false
     /** Bumped on each shortcut / reminder launch so an already-open start screen reacts too. */
     val launchTick = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** The [launchTick] of the last reminder whose goal was filled in. */
+    var goalFilledTick = 0
     val pendingNotes = ArrayList<Long>()
     /** Open sound classifier (YAMNet, D23), loaded on first use; null = DSP only (model failed to load). */
     val classifier: ChunkClassifier? by lazy { YamnetTflite.load(this) }

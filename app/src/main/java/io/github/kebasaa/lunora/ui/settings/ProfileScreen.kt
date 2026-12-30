@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoGraph
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
@@ -47,6 +48,7 @@ import io.github.kebasaa.lunora.ui.sleepSoundName
 import io.github.kebasaa.lunora.ui.theme.Dawn
 import io.github.kebasaa.lunora.ui.theme.Mint
 import io.github.kebasaa.lunora.ui.theme.Moon
+import io.github.kebasaa.lunora.ui.usualWakeText
 
 private fun onOff(on: Boolean) = if (on) "On" else "Off"
 
@@ -66,6 +68,7 @@ fun ProfileScreen(modifier: Modifier, open: (String) -> Unit) {
         ), columns = 3)
         GroupLabel("Waking up")
         Section {
+            SettingRow(Icons.Filled.DateRange, "Usual wake-up times", usualWakeText(c, s.usualWake), Dawn) { open("settings:usual") }
             SettingRow(Icons.Filled.MusicNote, "Alarm sound", alarmSoundName(s), Dawn) { open("sound") }
             SettingRow(Icons.Filled.Alarm, "Volume, fade-in, vibration", when (s.fadeIn) {
                 FadeIn.OFF -> "No fade-in"
