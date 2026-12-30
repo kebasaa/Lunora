@@ -24,4 +24,4 @@ Lunora is **beta software**, so please set a second alarm when it matters that y
 
 Lunora is not a medical device. Sleep phases, snoring and breathing are estimates. If you sleep badly or are very tired during the day, please see a doctor.
 
-[Privacy policy](privacy.html) · Contact: [kebasaa.dev@gmail.com](mailto:kebasaa.dev@gmail.com)
+[Privacy policy](privacy.html)
