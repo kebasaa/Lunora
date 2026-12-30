@@ -33,7 +33,7 @@ private val PRIVACY = listOf(
         "During a tracked night, Lunora may read the phone's motion sensor to notice movement, and its light sensor to note how bright the room is. These values stay on the phone.",
     "Weather and location (off unless you turn it on)" to
         "If you turn weather on, Lunora notes your approximate location when a night starts, rounded to two decimal places. After the night it sends this location over an encrypted connection to open-meteo.com, " +
-            "to get the weather. As with every internet request, Open-Meteo also sees your IP address. To show a place name, Lunora asks the location service of your phone, often Google's, which may receive the location too. " +
+            "to get the weather. As with every internet request, Open-Meteo also sees your IP address. By its own account, it deletes its server logs after 90 days. To show a place name, Lunora asks the location service of your phone, often Google's, which may receive the location too. " +
             "The location, the place name and the weather are stored with the night. Without weather, Lunora doesn't use your location or the internet.",
     "Android's backup and new phones" to
         "If backup is switched on in Android, it may save Lunora's nights and settings to your own Google account, or copy them to a new phone. Sound clips are left out.",

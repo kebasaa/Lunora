@@ -4,7 +4,7 @@
 
 Lunora (from *Luna* and *Aurora*) is a free, open-source smart alarm for Android. It wakes you at a light moment inside a time window you choose, tracks your sleep if you let it, and records short clips of snoring, sleep talking and other night sounds that you can play back and export. All features are available to everyone. There are no accounts, ads, trackers or subscriptions, and your data stays on your phone.
 
-> **Beta software (0.2.0).** Lunora is still being tested, so expect bugs and changes. Sleep phases, awake times and snoring are estimates that haven't been checked over several nights yet. Set a second alarm when it really matters that you wake up, and export your nights before you update.
+> **Beta software (0.3.0).** Lunora is still being tested, so expect bugs and changes. Sleep phases, awake times and snoring are estimates that haven't been checked over several nights yet. Set a second alarm when it really matters that you wake up, and export your nights before you update.
 
 ## Features
 
@@ -45,7 +45,6 @@ Lunora (from *Luna* and *Aurora*) is a free, open-source smart alarm for Android
 ### Extras
 - **Sleep aid:** white, pink and brown noise, rain, ocean and fan sounds, all generated on the phone, or your own audio files. A timer fades them out, and they can stop automatically once you fall asleep.
 - **Sleep programmes:** guided multi-step programmes from simple content packs. A sample "Wind down" programme is included.
-- **Health Connect:** writes your nights (with stages) and reads steps, if you allow it
 - **Home-screen widget, quick-settings tile and launcher shortcuts** to start a night quickly
 
 ### Your data
@@ -56,18 +55,29 @@ Lunora (from *Luna* and *Aurora*) is a free, open-source smart alarm for Android
 
 ## Privacy
 
-Lunora has no accounts and sends no analytics or telemetry. It contains no ads, no Google Play Services and no Firebase. All recording and analysis happens on the device. The only network request is the opt-in weather lookup described above.
+Lunora has no accounts and sends no analytics or telemetry. It contains no ads, no Google Play Services and no Firebase. All recording and analysis happens on the device. The only network request is the opt-in weather lookup described above. The full [privacy policy](docs/privacy.md) is also in the app.
+
+## Not a medical device
+
+Lunora is not a medical device and does not diagnose, treat, cure or prevent any medical condition. Sleep phases, snoring and breathing are estimates. If you sleep badly, stop breathing at night or are very tired during the day, please see a doctor.
 
 ## Installing
 
-There is no store release yet. APKs are published on the [Releases page](https://github.com/kebasaa/Lunora/releases):
+Lunora isn't in Google Play yet; that is being prepared. APKs are published on the [Releases page](https://github.com/kebasaa/Lunora/releases):
 
 1. Download the `.apk` file from the latest release.
 2. Install it on your phone (Android 10 or newer). You may need to allow installs from unknown sources.
 
 Until signing keys are set up, releases carry a debug build (`-debug.apk`).
 
-For reliable overnight tracking, let Lunora ignore battery optimisation, allow exact alarms and notifications, and allow full-screen alarms on Android 14 and newer. Onboarding asks for most of these, and the alarm screen warns about any that are missing.
+**The versions from GitHub and from Google Play can't update each other,** because they are signed with different keys. The debug build is even a separate app next to the other one. To change from one to the other without losing your nights:
+
+1. In the old version, open Profile → Your data and export everything, with the sound clips if you want to keep them. Check that the zip file is really there, for example in your downloads.
+2. Uninstall the old version. This deletes its nights from the phone.
+3. Install the new version, open Profile → Your data → Import and choose the zip file.
+4. Set your alarm and settings again. They aren't part of the export.
+
+For reliable overnight tracking, exclude Lunora from battery optimisation, allow exact alarms and notifications, and allow full-screen alarms on Android 14 and newer. The setup screens ask for most of these or open the right page in Android's settings, and the alarm screen warns about any that are missing.
 
 ## Building
 
@@ -75,6 +85,8 @@ APKs are built by GitHub Actions (`.github/workflows/android.yml`), which runs l
 
 - **On demand:** Actions → *Android build* → *Run workflow*. The APK is attached to the run as an artifact.
 - **On a release tag:** pushing a tag such as `v0.1.0` builds the app and attaches the APK to the matching GitHub release, which is created if it doesn't exist yet. The release APK is signed when the four `LUNORA_KEY*` secrets are set in the repository; otherwise the debug APK is attached.
+
+With these secrets, every run also builds the signed app bundle (`.aab`) for Google Play, as the artifact `lunora-release-aab`. How to create the key and the secrets: [`docs/play-store/upload-key.md`](docs/play-store/upload-key.md).
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
@@ -91,11 +103,14 @@ To build locally you need JDK 17 and the Android SDK:
 | Path | Contents |
 |---|---|
 | `core/` | Pure Kotlin library with no Android dependencies. It holds the decision logic: wake window and smart-wake rule, audio front-end and sound events, sleep timeline and stages, metrics and weekly report, synthesised sounds. Everything here is covered by JUnit tests. |
-| `app/` | The Android app: Compose UI, Room database, tracking service, alarm scheduling and ringing, Health Connect, sleep aid, export/import, widget and tile |
+| `app/` | The Android app: Compose UI, Room database, tracking service, alarm scheduling and ringing, sleep aid, export/import, widget and tile |
 | `docs/architecture.md` | Stack, modules and how the platform requirements (exact alarms, all-night microphone, lock-screen alarm) are met |
 | `docs/decisions.md` | Design decisions and their reasons |
 | `docs/device-test-checklist.md` | Manual checks on a real phone |
 | `docs/content-licences.md` | Licences of bundled content |
+| `docs/privacy.md` | The privacy policy |
+| `docs/play-store/` | Texts, images, form answers and step-by-step guides for Google Play |
+| `tools/` | Scripts for the icons, the store images and the invented nights in the screenshots |
 
 Built with Kotlin, Jetpack Compose with Material 3, Room, and LiteRT (TensorFlow Lite) for the sound classifier.
 

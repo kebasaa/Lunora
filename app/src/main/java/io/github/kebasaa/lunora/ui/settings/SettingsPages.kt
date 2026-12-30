@@ -279,7 +279,7 @@ private fun AboutPage(onBack: () -> Unit) = Page("About Lunora", onBack) {
         Text("Lunora $version · free software under the GPL-3.0", Modifier.clickable {
             devTaps++; if (devTaps >= 7) { dev = true; s.developer = true }
         })
-        Text("No accounts, no ads, no analytics. Your nights never leave the phone unless you export or share them.",
+        Text("No accounts, no ads, no analytics. Lunora doesn't send your nights anywhere. More under Privacy in Profile.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Section("Not a medical device") {

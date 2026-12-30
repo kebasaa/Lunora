@@ -1,0 +1,67 @@
+---
+title: Privacy policy
+---
+<!-- The app shows the same text in ui/PrivacyScreen.kt. Change both together. -->
+
+# Lunora: privacy policy
+
+For the Android app **Lunora** (`io.github.kebasaa.lunora`), published by **kebasaa**.
+Last updated: 30 December 2026.
+
+## In short
+
+Lunora has no account, no ads, no tracking and no server. Your nights, notes, sound clips and settings are stored only on your phone, in the app's private storage. The developer receives none of your data.
+
+## Microphone
+
+During a night you start, Lunora records sound with the microphone, also when the screen is off or the app is in the background. It uses the sound to notice movement, breathing, snoring and talking, to estimate your sleep phases and to wake you in light sleep.
+
+The sound is analysed on the phone as it arrives and isn't sent anywhere. Recording stops when the night ends. Without your consent and Android's permission nothing is recorded, and Lunora is a normal alarm. You can withdraw the permission at any time in Android's settings.
+
+## Sound clips
+
+Short clips, for example of snoring or talking, are kept on the phone, never the whole night. They can contain the voices of other people in the room, so please tell them.
+
+By default, clips are kept for the last 20 nights. In Profile → Night sounds you can choose another time, switch clips off or delete them all.
+
+## Motion and light sensors
+
+During a tracked night, Lunora may read the phone's motion sensor to notice movement, and its light sensor to note how bright the room is. These values stay on the phone.
+
+## Weather and location (off unless you turn it on)
+
+If you turn weather on, Lunora notes your approximate location when a night starts, rounded to two decimal places. After the night it sends this location over an encrypted connection to [Open-Meteo](https://open-meteo.com/), to get the weather. As with every internet request, Open-Meteo also sees your IP address. By its own account, its server logs can contain such locations and are deleted after 90 days ([terms and privacy of Open-Meteo](https://open-meteo.com/en/terms), read in December 2026).
+
+To show a place name, Lunora asks the location service of your phone, often Google's, which may receive the location too.
+
+The location, the place name and the weather are stored with the night on your phone. Without weather, Lunora doesn't use your location or the internet.
+
+## Android's backup and new phones
+
+If backup is switched on in Android, it may save Lunora's nights and settings to your own Google account, or copy them to a new phone. Sound clips are left out. You can switch backup off in Android's settings.
+
+## Export and sharing
+
+Exports and shared clips leave the phone only when you create or share them yourself. They then lie where you put them, and Lunora can't delete them there.
+
+## Deleting your data
+
+Your nights stay on the phone until you delete them. You can delete a clip or a night in the journal, all clips in Profile → Night sounds, and everything in Profile → Your data.
+
+Uninstalling Lunora removes its data from the phone, but not your exports or a backup in your Google account.
+
+## Links
+
+The page "Support this app" has links to other websites. They open in your browser, and their own privacy rules apply there.
+
+## Not a medical device
+
+Lunora is not a medical device and does not diagnose, treat, cure or prevent any medical condition. Sleep phases, snoring and breathing are estimates. If you sleep badly, stop breathing at night or are very tired during the day, please see a doctor.
+
+## Changes
+
+If Lunora handles data differently in a new version, this page and the date at the top change with it. Earlier versions of the page can be seen on [GitHub](https://github.com/kebasaa/Lunora/commits/main/docs/privacy.md).
+
+## Contact
+
+Questions about privacy: **CONTACT-ADDRESS-TO-ADD** <!-- TODO: the public address for Lunora, before the page goes online -->, or open an issue at [github.com/kebasaa/Lunora](https://github.com/kebasaa/Lunora/issues). Issues are public, so please don't write anything private there.

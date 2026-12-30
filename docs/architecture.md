@@ -10,7 +10,6 @@
 | Background | Foreground `Service` + `AlarmManager.setAlarmClock` + broadcast receivers | The only APIs that give exact, Doze-exempt alarms and an all-night microphone. WorkManager is used for nothing time-critical. |
 | Audio | `AudioRecord` (PCM 16-bit mono, 44.1 kHz) + own DSP in `:core` | No native code to build; testable on the JVM. |
 | Sound classifier | YAMNet (Apache-2.0, TFLite on LiteRT) behind the `ChunkClassifier` interface, fused with the DSP rules in `:core` | Resampling, class mapping, grid interpolation and fusion are pure Kotlin in `:core` and unit-tested; `:app` holds only the interpreter wrapper (decisions.md D23). |
-| Health | Health Connect client (Apache-2.0, AndroidX) | Not Google Play Services; works on de-Googled devices that have Health Connect. |
 | Build | Gradle 8.14 wrapper, AGP 8.10, GitHub Actions | Built only in CI. |
 
 Every dependency is Apache-2.0 or MIT/BSD and GPL-3.0 compatible. There is no Google Play Services, Firebase, analytics,
@@ -32,7 +31,6 @@ F-Droid can build it reproducibly.
         alarm/      AlarmScheduler, receivers (boot, time zone, time set, package replaced, keep-alive),
                     AlarmRingActivity, AlarmRinger (fade-in, vibration, gestures), AlarmSound (sounds and their
                     copies), AlarmOnly (nights without tracking), bedtime reminders
-        health/     Health Connect sync
         sleepaid/   sleep-aid playback service
         ui/         Compose screens: alarm (first tab), journal, trends + weekly report, night, sound picker, sleep
                     sounds, onboarding. StartNight holds the checks between Start and the night, Components the
@@ -65,9 +63,11 @@ skips the microphone, the sensors, the watchdog and the database. Boot, update, 
 - `TrackingService` is started with `startForegroundService()` from the user's tap (the app is in the foreground, which
   Android 11+ requires for a microphone FGS) and calls `startForeground()` immediately with an ongoing, silent,
   low-importance notification.
-- Service type is chosen at runtime as the spec describes: `MICROPHONE` (+`LOCATION` if weather is on and granted) when
-  the microphone is granted, otherwise `SPECIAL_USE` (API 34+, property "sleep analysis") for accelerometer-only nights.
-  The manifest declares `microphone|specialUse|location` and the matching `FOREGROUND_SERVICE_*` permissions.
+- The service type is chosen at runtime (decisions.md D43): `MICROPHONE` when the microphone may be used, `HEALTH` (API 34+)
+  for nights by motion, and `SYSTEM_EXEMPTED` (API 34+) for a ringing alarm without tracking. While a tracked night rings,
+  the running service keeps its type, because a change from the background could be refused. `HEALTH` and
+  `SYSTEM_EXEMPTED` stand in for each other. If Android refuses every type, nothing can run in the background, so
+  `Notifications.backupAlarm` rings: a notification that repeats the phone's alarm sound without any service.
 - It holds one `PARTIAL_WAKE_LOCK` for the whole session (released on stop), registers the accelerometer with an explicit
   period and `maxReportLatencyUs = 0`, and records with `AudioRecord` on its own thread. Doze does not suspend a
   foreground service holding a wake lock.
@@ -76,7 +76,7 @@ skips the microphone, the sensors, the watchdog and the database. Boot, update, 
   cannot be restarted from the background) and marks the gap as "no data".
 - `KEEP_ALIVE` alarm every 10 min: if the service is gone it posts a "tracking stopped" notification and re-arms the alarm.
 - Battery: before the first session, `isIgnoringBatteryOptimizations()` and `isBackgroundRestricted()` are checked and the
-  user can open `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Sessions closed by process death are counted and re-show
+  user can open Android's list of exceptions (`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`), with a short instruction. Sessions closed by process death are counted and re-show
   the warning.
 
 ### Reboot, app update, time-zone and clock changes
@@ -102,4 +102,4 @@ Auto-backup includes only the database and settings (`dataExtractionRules` / `fu
 ## CI
 `.github/workflows/android.yml` runs only by hand (`workflow_dispatch`) or on a pushed `v*` tag, never on ordinary pushes or pull requests.
 The `build` job sets up JDK 17 and `gradle/actions/setup-gradle` (which validates the wrapper jar), then runs `lintDebug`, `test` (all modules) and `assembleDebug`, and uploads the debug APK as an artifact.
-The `release` job builds a signed release APK when the four `LUNORA_KEY*` secrets exist. On a `v*` tag it attaches the signed APK, or the debug APK when there are no secrets, to the GitHub release for that tag, creating the release if needed.
+The `release` job builds a signed release APK and a signed app bundle (`.aab`, for Google Play, an artifact only) when the four `LUNORA_KEY*` secrets exist. On a `v*` tag it attaches the signed APK, or the debug APK when there are no secrets, to the GitHub release for that tag, creating the release if needed.

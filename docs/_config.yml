@@ -1,0 +1,9 @@
+# GitHub Pages: only the privacy policy is meant to be a web page (kebasaa.github.io/Lunora/privacy).
+title: Lunora
+description: Smart alarm for Android
+exclude:
+  - architecture.md
+  - content-licences.md
+  - decisions.md
+  - device-test-checklist.md
+  - play-store

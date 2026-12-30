@@ -14,7 +14,10 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 ```
 
 ## 1. First run and permissions
-- [ ] The setup screens ask for the microphone and notifications (API 33+), offer the exact-alarm page (API 31–32) and, only if the microphone was allowed, the battery-optimisation exemption. Each can be skipped.
+- [ ] The setup screens show the microphone notice and then Android's question, ask for notifications (API 33+), offer the exact-alarm page (API 31–32) and, only if the microphone was allowed, Android's battery list. Each can be skipped.
+- [ ] Microphone notice: **Agree** leads to Android's question. **Not now** doesn't, and nights are alarm only. Going back or tapping outside changes nothing. It also appears when **Track sleep phases** is switched on.
+- [ ] Update from 0.2 with the microphone allowed: the notice appears once at the next Start, and not again after **Agree**. Older nights are all there.
+- [ ] Battery: the button opens Android's list, and the instruction fits this phone.
 - [ ] Deny the microphone: the alarm screen says nights are alarm only. Start doesn't ask again and sets a plain alarm. Turning on **Track sleep phases** asks again, and the switch stays off if it's refused.
 - [ ] The app opens on the alarm screen, also after it was closed on another tab.
 - [ ] Text is easy to read over the sky on every tab, in the system's light and dark theme.
@@ -31,6 +34,7 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 ## 1b. Alarm only
 - [ ] Switch tracking off and press Start: no charging prompt, no microphone indicator, no Lunora notification. The alarm tab shows the set alarm. **Change** and **Cancel alarm** work, and so does cancelling from the tile.
 - [ ] It rings at the exact time, snoozes and stops. No mood question, and no night in the journal.
+- [ ] While it rings, `dumpsys activity services` shows the type **systemExempted** (API 34+; `types=00000400`).
 - [ ] Reboot with the alarm set, without unlocking and with unlocking: it rings once.
 
 ## 1c. Charging
@@ -60,7 +64,8 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 - [ ] Use a different charger and cable for one night, then export both nights. The `minute` events show the level and the battery current.
 
 ## 3. Motion-only night
-- [ ] Switch to the motion sensor. Start, then put the phone face down on the mattress. The service type is **specialUse** (API 34+).
+- [ ] Switch to the motion sensor. Start, then put the phone face down on the mattress. The service type is **health** (API 34+; `types=00000100`).
+- [ ] Lock the phone and wait for the alarm: it rings on time, snoozes and stops.
 - [ ] Movement in bed triggers the smart alarm.
 
 ## 4. Process death and restore
@@ -71,8 +76,8 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 
 ## 5. Reboot during a night
 - [ ] Start a night with an alarm about 20 min ahead, then reboot and **don't unlock**.
-- [ ] At the deadline the alarm rings on the lock screen, with Stop and Snooze buttons in the notification. Snooze works. Stop silences it.
-- [ ] Unlock afterwards. If you pressed Stop, the night is saved and ended at that time. If you didn't, tracking resumes (motion; tap the notification for the microphone) and the alarm takes over.
+- [ ] At the deadline the alarm rings on the lock screen, with Stop and Snooze buttons in the notification. Snooze works. Stop silences it. The service is LockedAlarmService with type **systemExempted** (API 34+).
+- [ ] Unlock afterwards. If you pressed Stop, the night is saved and ended at that time. If you didn't, tracking resumes (type **health**, motion; tap the notification for the microphone) and the alarm takes over.
 - [ ] Reboot, then unlock right away. The night resumes and the alarm still rings.
 
 ## 6. Time changes
@@ -85,10 +90,9 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 - [ ] Long-press the launcher icon and use both shortcuts, once with the app closed and once with it open on another tab. Each starts a night (after the usual checks).
 - [ ] The weekly report notification arrives on Monday 10:00 when it's enabled.
 
-## 8. Health Connect
-- [ ] Turn it on in Profile → Health Connect. Refusing the permission leaves the switch off. The permission screen opens. Its "privacy policy" link opens Lunora's privacy page.
-- [ ] After a night, the sleep session (with stages) appears in Health Connect. Steps show next to the night.
-- [ ] Erase all, with "also remove Health Connect entries" ticked: the entries go.
+## 8. Privacy and medical notice
+- [ ] Profile → Privacy matches what the app does, and `docs/privacy.md`. Profile → About shows the medical notice.
+- [ ] Android's app info lists only microphone, notifications and approximate location as permissions to allow. Health Connect no longer lists Lunora as an app with access.
 
 ## 9. Sleep aid and audio focus
 - [ ] Start a sound with a 15 min timer. It fades out. Clips aren't recorded while it plays.
@@ -96,11 +100,12 @@ adb logcat -s ActivityManager:* AudioRecord:*        # FGS start denials, silenc
 
 ## 10. Battery and storage
 - [ ] Battery below 20 % and unplugged at start: the warning shows. Plugging in dismisses it.
-- [ ] Not exempt from battery optimisation: the start screen shows the warning, and **Fix** opens the system prompt.
+- [ ] Not exempt from battery optimisation: the start screen shows the warning, and **Fix** shows the instruction and opens Android's list.
 - [ ] Less than 500 MB free with sound detection on: the warning shows at start.
 
 ## 11. Export and import
 - [ ] Export the full zip with audio, erase all, then import it. Nights, notes, clips and corrections come back.
+- [ ] Import an export made with 0.2 with steps from Health Connect: the nights come in and show their steps.
 - [ ] Export CSV and open it in a spreadsheet.
 
 ## 12. Support page
