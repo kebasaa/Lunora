@@ -183,7 +183,7 @@ fun NightScreen(live: TrackingState.Live, onSleepAid: () -> Unit) {
     }
     if (change) TimeDialog(s.alarmMinutes, { change = false }) {
         change = false
-        s.alarmMinutes = it
+        s.pickAlarm(it)
         TrackingService.reschedule(c, nextAlarmMs(it))
     }
 }

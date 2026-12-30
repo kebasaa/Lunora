@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Spa
@@ -60,8 +61,11 @@ import io.github.kebasaa.lunora.tracking.Power
 import io.github.kebasaa.lunora.ui.theme.Dawn
 import io.github.kebasaa.lunora.ui.theme.Mint
 import io.github.kebasaa.lunora.widget.WidgetState
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 /** The first screen: set the alarm and start the night. Shows the alarm while one without tracking is set. */
@@ -72,18 +76,23 @@ fun AlarmScreen(modifier: Modifier, open: (String) -> Unit) {
     val s = app.settings
     val goal = remember { BedtimeReminders.goalFor(s.goals, ZoneId.systemDefault(), Instant.now()) }
     var type by remember { mutableStateOf(s.alarmType) }
-    var minutes by remember { mutableIntStateOf(s.alarmMinutes) }
+    var minutes by remember { mutableIntStateOf(s.nextWakeMinutes()) }
+    val usual = remember { s.usualWake }
     var window by remember { mutableIntStateOf(s.windowSeconds / 60) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(10_000) } }
 
     fun save() { s.alarmType = type; s.alarmMinutes = minutes; s.windowSeconds = window * 60; WidgetState.refresh(c) }
+    /** Lunora may have been open since another day. */
+    fun suggest() { if (usual.isNotEmpty()) minutes = s.nextWakeMinutes() }
 
     val live by app.tracking.live.collectAsState()
+    val set = live?.takeIf { it.alarmOnly }?.alarm
+    LaunchedEffect(set == null) { if (set == null) suggest() }
     var tracking by remember { mutableStateOf(NightMode.canTrack(c, s)) }
     /** Counts returns to the app, so that the warnings are looked at again. */
     var resumed by remember { mutableIntStateOf(0) }
-    OnLifecycle(Lifecycle.Event.ON_RESUME) { tracking = NightMode.canTrack(c, s); resumed++ }
+    OnLifecycle(Lifecycle.Event.ON_RESUME) { tracking = NightMode.canTrack(c, s); suggest(); resumed++ }
     val enableTracking = rememberEnableTracking { tracking = it }
     val start = rememberStartNight()
 
@@ -92,23 +101,31 @@ fun AlarmScreen(modifier: Modifier, open: (String) -> Unit) {
         if (app.autoStart) {
             app.autoStart = false
             if (app.pendingStartMethod == "shortcutNoAlarm") type = AlarmType.NONE
+            suggest()
             save(); start()
         } else if (app.pendingStartMethod == "reminder") {
             val g = BedtimeReminders.goalFor(s.goals, ZoneId.systemDefault(), Instant.now()) ?: return@LaunchedEffect
-            type = g.alarmType; minutes = g.wakeMinutes; window = g.windowSeconds / 60
+            type = g.alarmType; window = g.windowSeconds / 60
+            if (usual.isEmpty()) minutes = g.wakeMinutes
+            else {
+                // Counts like a time chosen by hand, once per reminder, so that a later change is kept.
+                if (app.goalFilledTick != launchTick) { app.goalFilledTick = launchTick; s.pickAlarm(g.wakeMinutes) }
+                suggest()
+            }
         }
     }
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(top = 28.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        val set = live?.takeIf { it.alarmOnly }?.alarm
         if (set != null) {
             AlarmSet(set, now)
         } else {
             if (type == AlarmType.NONE) Box(Modifier.height(198.dp), contentAlignment = Alignment.Center) {
                 Text("No alarm", fontSize = 44.sp, fontWeight = FontWeight.Light)
-            } else TimeWheel(minutes) { minutes = it; save() }
+            } else TimeWheel(minutes) { minutes = it; s.pickAlarm(it); save() }
 
-            val left = (nextAlarmMs(minutes) - now) / 60_000
+            val at = nextAlarmMs(minutes)
+            val left = (at - now) / 60_000
+            val day = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).dayOfWeek
             Column(Modifier.padding(horizontal = 24.dp, vertical = 14.dp).heightIn(min = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     when {
@@ -118,8 +135,11 @@ fun AlarmScreen(modifier: Modifier, open: (String) -> Unit) {
                         else -> "Wakes you in light sleep, ${fmtMinutes(c, (minutes - window + 1440) % 1440)} – ${fmtMinutes(c, minutes)}"
                     }, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
                 )
-                if (type != AlarmType.NONE) Text("in ${left / 60} h ${left % 60} min" + if (goal != null && goal.wakeMinutes == minutes) " · matches your goal" else "",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (type != AlarmType.NONE) Text("in ${left / 60} h ${left % 60} min" + when {
+                    usual[day] == minutes -> " · usual for ${day.getDisplayName(TextStyle.FULL, Locale.getDefault())}"
+                    goal != null && goal.wakeMinutes == minutes -> " · matches your goal"
+                    else -> ""
+                }, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
             MainButton(if (tracking || type == AlarmType.NONE) "Start the night" else "Set alarm", Modifier.padding(horizontal = 36.dp)) { save(); start() }
 
@@ -139,6 +159,7 @@ fun AlarmScreen(modifier: Modifier, open: (String) -> Unit) {
         Spacer(Modifier.height(10.dp))
         key(resumed) { Warnings(c) }
         Section {
+            SettingRow(Icons.Filled.DateRange, "Usual wake-up times", usualWakeText(c, usual), Dawn) { open("settings:usual") }
             SettingRow(Icons.Filled.MusicNote, "Alarm sound", alarmSoundName(s), Dawn) { open("sound") }
             SettingRow(Icons.Filled.Spa, "Sleep sound", sleepSoundName(c, s.sleepAidSound), Mint) { open("sleepaid") }
             if (set == null) Toggle("Track sleep phases", tracking, when {
@@ -148,6 +169,13 @@ fun AlarmScreen(modifier: Modifier, open: (String) -> Unit) {
             }, Icons.Filled.GraphicEq) { on -> if (on) enableTracking() else { s.trackingEnabled = false; tracking = false } }
         }
     }
+}
+
+/** The usual wake-up times in a few words, for the row that opens their page. */
+fun usualWakeText(c: Context, usual: Map<DayOfWeek, Int>): String = when {
+    usual.isEmpty() -> "Off"
+    usual.values.distinct().size == 1 -> fmtMinutes(c, usual.values.first())
+    else -> "${usual.size} days"
 }
 
 fun sleepSoundName(c: Context, key: String?): String =
@@ -177,7 +205,7 @@ private fun AlarmSet(a: AlarmData, now: Long) {
     }
     if (change) TimeDialog(s.alarmMinutes, { change = false }) {
         change = false
-        s.alarmMinutes = it
+        s.pickAlarm(it)
         AlarmOnly.change(c, nextAlarmMs(it))
     }
 }

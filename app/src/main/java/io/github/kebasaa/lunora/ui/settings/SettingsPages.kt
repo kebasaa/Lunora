@@ -75,6 +75,7 @@ private const val PAYPAL_URL = "https://paypal.me/kebasaa"
 fun SettingsPage(name: String, onBack: () -> Unit) {
     when (name) {
         "goal" -> GoalPage(onBack)
+        "usual" -> UsualWakePage(onBack)
         "alarm" -> AlarmPage(onBack)
         "snooze" -> SnoozePage(onBack)
         "tracking" -> TrackingPage(onBack)

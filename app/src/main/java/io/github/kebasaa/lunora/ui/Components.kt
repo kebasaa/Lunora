@@ -323,12 +323,13 @@ private fun Wheel(count: Int, value: Int, text: (Int) -> String, name: String, o
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimeDialog(minutes: Int, onDismiss: () -> Unit, onSet: (Int) -> Unit) {
+fun TimeDialog(minutes: Int, onDismiss: () -> Unit, title: String? = null, onSet: (Int) -> Unit) {
     val st = rememberTimePickerState(minutes / 60, minutes % 60, use24h(LocalContext.current))
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = { onSet(st.hour * 60 + st.minute) }) { Text("Set") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        title = title?.let { t -> { Text(t, style = MaterialTheme.typography.titleMedium) } },
         text = { TimePicker(st) },
     )
 }

@@ -7,6 +7,7 @@ import io.github.kebasaa.lunora.core.alarm.AlarmType
 import io.github.kebasaa.lunora.core.alarm.BedtimeReminders
 import io.github.kebasaa.lunora.core.alarm.DayGoal
 import io.github.kebasaa.lunora.core.alarm.SnoozeMode
+import io.github.kebasaa.lunora.core.alarm.UsualWake
 import io.github.kebasaa.lunora.core.alarm.VibrationMode
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -14,6 +15,8 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 
 enum class MovementSourceSetting { MICROPHONE, ACCELEROMETER, HYBRID }
@@ -43,9 +46,40 @@ class Settings(context: Context) {
     var alarmType: AlarmType
         get() = AlarmType.valueOf(str("alarmType", AlarmType.SMART.name))
         set(v) = put { putString("alarmType", v.name) }
+    /** The last alarm time. What to offer for the next night is [nextWakeMinutes]. */
     var alarmMinutes: Int
         get() = prefs.getInt("alarmMinutes", 7 * 60 + 30)
         set(v) = put { putInt("alarmMinutes", v) }
+    /** Usual wake-up times, minutes after midnight. A day that isn't in the map has none; empty until one is set. */
+    val usualWake: Map<DayOfWeek, Int>
+        get() {
+            val saved = prefs.getString("usualWake", null)?.let { runCatching { json.decodeFromString<Map<String, Int>>(it) }.getOrNull() } ?: return emptyMap()
+            return DayOfWeek.entries.mapNotNull { d -> saved[d.name]?.takeIf { it in 0 until 1440 }?.let { d to it } }.toMap()
+        }
+
+    /**
+     * Saves the usual wake-up times. Never touches an alarm that is set. A time chosen by hand for the coming wake-up
+     * stays, unless the usual time of that same day was changed.
+     */
+    fun saveUsualWake(v: Map<DayOfWeek, Int>, zone: ZoneId = ZoneId.systemDefault(), now: Instant = Instant.now()) {
+        val day = UsualWake.wakeDay(alarmMinutes, zone, now)
+        val changed = v[day] != usualWake[day]
+        put {
+            putString("usualWake", json.encodeToString(v.mapKeys { it.key.name }))
+            if (changed) remove("alarmPickedAt")
+        }
+    }
+
+    /** The user chose this alarm time by hand. It counts until it has passed, then the usual times do again. */
+    fun pickAlarm(minutes: Int, now: Instant = Instant.now()) =
+        put { putInt("alarmMinutes", minutes); putLong("alarmPickedAt", now.toEpochMilli()) }
+
+    /** The wake-up time to offer for the next night: the one chosen by hand, else the usual one, else the last one. */
+    fun nextWakeMinutes(zone: ZoneId = ZoneId.systemDefault(), now: Instant = Instant.now()): Int {
+        val last = alarmMinutes
+        val pickedAt = Instant.ofEpochMilli(prefs.getLong("alarmPickedAt", 0))
+        return if (UsualWake.pickHolds(last, pickedAt, zone, now)) last else UsualWake.suggest(usualWake, last, zone, now)
+    }
     var windowSeconds: Int
         get() = prefs.getInt("windowSeconds", 1800)
         set(v) = put { putInt("windowSeconds", v) }

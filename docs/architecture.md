@@ -20,7 +20,7 @@ F-Droid can build it reproducibly.
 
 ```
 :core   pure Kotlin/JVM library, no Android imports
-        alarm/      wake-window planning and the smart-wake decision rule (05)
+        alarm/      wake-window planning, the smart-wake decision rule (05), the suggested wake-up time (UsualWake)
         audio/      mel front-end, levels, event rules, snore episodes, breathing rate (03)
         analysis/   movement epochs, asleep/awake timeline, stage heuristic (04)
         metrics/    per-night metrics, quality score, consistency, trends, weekly report (06)
@@ -53,6 +53,11 @@ plain JUnit tests that run with `./gradlew test`. The app only feeds it samples 
   and the user is sent to the "Alarms & reminders" page.
 - Triggers are always computed from the stored **local wall-clock time and zone** (`LocalDate` + `LocalTime` →
   `ZonedDateTime` → instant), never by adding 24 h to an instant, so DST and zone changes are correct.
+
+### Suggested wake-up time
+`UsualWake` in `:core` picks the time that the alarm screen, the widget and the tile offer, from the usual times of the
+weekdays (`Settings.nextWakeMinutes`, decisions.md D47). It schedules nothing: Start saves the shown time and sets the
+alarm as before.
 
 ### Nights without tracking
 `AlarmOnly` writes the same recovery record as a tracked night, with source `none`, and sets one alarm clock. Nothing runs
