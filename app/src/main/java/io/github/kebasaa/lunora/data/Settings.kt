@@ -192,10 +192,7 @@ class Settings(context: Context) {
         get() = prefs.getInt("bedtimeReminderMinutes", 45)
         set(v) = put { putInt("bedtimeReminderMinutes", v) }
 
-    // Integration / appearance / misc
-    var healthConnect: Boolean
-        get() = prefs.getBoolean("healthConnect", false)
-        set(v) = put { putBoolean("healthConnect", v) }
+    // Appearance and other
     var theme: ThemeMode
         get() = ThemeMode.valueOf(str("theme", ThemeMode.SYSTEM.name))
         set(v) = put { putString("theme", v.name) }

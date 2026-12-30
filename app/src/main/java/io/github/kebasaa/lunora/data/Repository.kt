@@ -20,7 +20,6 @@ import io.github.kebasaa.lunora.core.audio.SoundEvent
 import io.github.kebasaa.lunora.core.audio.median
 import io.github.kebasaa.lunora.core.metrics.Metrics
 import io.github.kebasaa.lunora.core.metrics.NightRecord
-import io.github.kebasaa.lunora.health.HealthSync
 import io.github.kebasaa.lunora.weather.WeatherFetch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +60,6 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         }
         analyze(id)
         applyClipRetention()
-        io.launch { runCatching { HealthSync(c).writeSession(id) } }
     }
 
     /** 02 §6.3: if nights were stored by an older analysis version, analyse all of them again (runs once per upgrade). */
@@ -125,13 +123,11 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
             EventEntity(0, id, startMs, if (asleep) "userAsleep" else "userAwake", (endMs - startMs) / 1000f, System.currentTimeMillis().toString()),
         ))
         analyze(id)
-        runCatching { HealthSync(c).writeSession(id) }
     }
 
     suspend fun undoCorrection(id: String) {
         db.sessions().deleteEvent(correctionEvents(id).lastOrNull()?.id ?: return)
         analyze(id)
-        runCatching { HealthSync(c).writeSession(id) }
     }
 
     /** (Re-)analyse a stopped night from its stored events (04, 06). */
@@ -217,7 +213,6 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
     suspend fun deleteSession(id: String) {
         db.sessions().delete(id)
         File(clipsDir, id).deleteRecursively()
-        runCatching { HealthSync(c).deleteSession(id) }
     }
 
     suspend fun deleteClip(clip: ClipEntity) {
@@ -231,8 +226,7 @@ class Repository(private val c: Context, val db: LunoraDb, private val settings:
         clipsDir.deleteRecursively()
     }
 
-    suspend fun eraseAll(alsoSettings: Boolean, alsoHealth: Boolean) {
-        if (alsoHealth) runCatching { HealthSync(c).deleteAll() }
+    suspend fun eraseAll(alsoSettings: Boolean) {
         db.clips().deleteAll()
         db.sessions().deleteAll()
         db.baselines().deleteAll()

@@ -40,7 +40,7 @@ class DeviceReadinessTest {
             "android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS", "android.permission.USE_EXACT_ALARM",
             "android.permission.USE_FULL_SCREEN_INTENT", "android.permission.FOREGROUND_SERVICE_MICROPHONE",
             "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-            "android.permission.WAKE_LOCK", "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.health.WRITE_SLEEP",
+            "android.permission.WAKE_LOCK", "android.permission.RECEIVE_BOOT_COMPLETED",
         ).forEach { assertTrue(it, it in perms) }
         assertFalse("no precise location", "android.permission.ACCESS_FINE_LOCATION" in perms)
         assertFalse("no background location", "android.permission.ACCESS_BACKGROUND_LOCATION" in perms)

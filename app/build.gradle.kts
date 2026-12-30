@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.kebasaa.lunora"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     signingConfigs {
@@ -76,7 +76,7 @@ android {
     // The YAMNet model is memory-mapped from the APK, so it must be stored uncompressed.
     androidResources { noCompress += "tflite" }
 
-    // Lunora-v0.2.0-debug.apk or Lunora-v0.2.0.apk; versionName already includes the "-debug" suffix.
+    // Lunora-v0.3.0-debug.apk or Lunora-v0.3.0.apk; versionName already includes the "-debug" suffix.
     applicationVariants.all {
         val apkName = "Lunora-v$versionName.apk"
         outputs.all { (this as BaseVariantOutputImpl).outputFileName = apkName }
@@ -125,7 +125,6 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
-    implementation(libs.health.connect)
     implementation(libs.litert)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

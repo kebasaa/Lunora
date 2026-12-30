@@ -11,7 +11,6 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Info
@@ -92,7 +91,6 @@ fun ProfileScreen(modifier: Modifier, open: (String) -> Unit) {
         Section {
             SettingRow(Icons.Filled.EditNote, "Notes, mood, weekly report", tint = Mint) { open("settings:journal") }
             SettingRow(Icons.Filled.CloudQueue, "Weather", onOff(s.weather), tint = Mint) { open("settings:weather") }
-            SettingRow(Icons.Filled.FavoriteBorder, "Health Connect", onOff(s.healthConnect), tint = Mint) { open("settings:health") }
         }
         GroupLabel("Lunora")
         Section {

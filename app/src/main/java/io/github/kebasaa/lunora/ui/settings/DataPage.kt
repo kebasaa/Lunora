@@ -91,10 +91,8 @@ internal fun DataPage(onBack: () -> Unit) = Page("Your data", onBack) {
     }
     Section("Erase") {
         var alsoSettings by remember { mutableStateOf(false) }
-        var alsoHealth by remember { mutableStateOf(false) }
         Toggle("Also reset settings and goals", alsoSettings) { alsoSettings = it }
-        Toggle("Also remove Lunora's Health Connect entries", alsoHealth) { alsoHealth = it }
-        TextButton(onClick = { confirm = Confirm("Erase all nights and clips? This can't be undone.") { app.appScope.launch(Dispatchers.IO) { app.repo.eraseAll(alsoSettings, alsoHealth) } } }) {
+        TextButton(onClick = { confirm = Confirm("Erase all nights and clips? This can't be undone.") { app.appScope.launch(Dispatchers.IO) { app.repo.eraseAll(alsoSettings) } } }) {
             Text("Erase all data", color = MaterialTheme.colorScheme.error)
         }
     }

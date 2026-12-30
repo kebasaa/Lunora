@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
                 val awake = live?.alarmOnly == true && (live?.ringing == true || live?.snoozed == true)
                 LaunchedEffect(awake) { if (awake) startActivity(Intent(this@MainActivity, AlarmRingActivity::class.java)) }
                 when {
-                    nav.top == "privacy" -> PrivacyScreen(onBack = { if (!nav.pop() || nav.stack.isEmpty() && isPrivacyLaunch) finish() })
+                    nav.top == "privacy" -> PrivacyScreen(onBack = { nav.pop() })
                     !onboarded -> OnboardingScreen { app.settings.onboardingDone = true; onboarded = true; app.repo.scheduleWeeklyReport() }
                     live?.alarmOnly == false && nav.top !in setOf("sleepaid", "programmes") -> NightScreen(live!!, onSleepAid = { nav.push("sleepaid") })
                     else -> Main(nav)
@@ -89,7 +89,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private var isPrivacyLaunch = false
     private var stoppedAt = 0L
 
     override fun onStop() {
@@ -133,9 +132,6 @@ class MainActivity : ComponentActivity() {
                 else if (route.startsWith("journal:")) { nav.stack.clear(); nav.tab = "journal"; nav.night = route.removePrefix("journal:") }
         }
         when (i?.action) {
-            "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE", "android.intent.action.VIEW_PERMISSION_USAGE" -> {
-                isPrivacyLaunch = true; nav.push("privacy")
-            }
             ACTION_START_ALARM -> { nav.tab = "alarm"; nav.stack.clear(); app.pendingStartMethod = "shortcutAlarm"; app.autoStart = true; app.launchTick.value++ }
             ACTION_START_NO_ALARM -> { nav.tab = "alarm"; nav.stack.clear(); app.pendingStartMethod = "shortcutNoAlarm"; app.autoStart = true; app.launchTick.value++ }
         }

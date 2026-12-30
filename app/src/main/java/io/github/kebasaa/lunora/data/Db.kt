@@ -53,6 +53,7 @@ data class SessionEntity(
     val lightMedianLux: Float? = null,
     val breathingMedianBpm: Float? = null,
     val breathingTrackedRatio: Float? = null,
+    /** From Health Connect, up to 0.2. No longer filled, kept for older nights and exports. */
     val steps: Int? = null,
     val weatherJson: String? = null,
     val locationJson: String? = null,
@@ -66,6 +67,7 @@ data class SessionEntity(
     val snoreDetection: Boolean = true,
     val deviceId: String = "",
     val soundStats: String? = null,
+    /** Unused since 0.3. Kept, so that the database stays the same. */
     val healthConnectId: String? = null,
     val createdMs: Long = System.currentTimeMillis(),
     val updatedMs: Long = System.currentTimeMillis(),

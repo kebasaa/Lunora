@@ -33,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import androidx.health.connect.client.PermissionController
 import io.github.kebasaa.lunora.BuildConfig
 import io.github.kebasaa.lunora.LunoraApp
 import io.github.kebasaa.lunora.alarm.AlarmScheduler
@@ -44,7 +43,6 @@ import io.github.kebasaa.lunora.data.FadeIn
 import io.github.kebasaa.lunora.data.MovementSourceSetting
 import io.github.kebasaa.lunora.data.NoteEntity
 import io.github.kebasaa.lunora.data.UnpluggedStart
-import io.github.kebasaa.lunora.health.HealthSync
 import io.github.kebasaa.lunora.tracking.NightMode
 import io.github.kebasaa.lunora.ui.Choice
 import io.github.kebasaa.lunora.ui.Confirm
@@ -82,7 +80,6 @@ fun SettingsPage(name: String, onBack: () -> Unit) {
         "sounds" -> SoundsPage(onBack)
         "journal" -> JournalPage(onBack)
         "weather" -> WeatherPage(onBack)
-        "health" -> HealthPage(onBack)
         "data" -> DataPage(onBack)
         "support" -> SupportPage(onBack)
         else -> AboutPage(onBack)
@@ -243,28 +240,6 @@ private fun WeatherPage(onBack: () -> Unit) = Page("Weather", onBack) {
         Toggle("Add the night's weather", on, "Uses the internet once per night (open-meteo.com) and your approximate location") { v ->
             if (v && !WeatherFetch.hasPermission(c)) locPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
             else { s.weather = v; on = v }
-        }
-    }
-    MessageDialog(message) { message = null }
-}
-
-@Composable
-private fun HealthPage(onBack: () -> Unit) = Page("Health Connect", onBack) {
-    val c = LocalContext.current
-    val app = LunoraApp.instance
-    val s = app.settings
-    var message by remember { mutableStateOf<String?>(null) }
-    var on by remember { mutableStateOf(s.healthConnect) }
-    Section {
-        if (!HealthSync.available(c)) Text("Health Connect isn't available on this phone.")
-        else {
-            val permission = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
-                on = granted.containsAll(HealthSync.PERMISSIONS)
-                s.healthConnect = on
-                message = if (on) "Health Connect is on." else "Health Connect permissions were not granted."
-            }
-            Toggle("Save nights and read steps", on) { v -> if (v) permission.launch(HealthSync.PERMISSIONS) else { on = false; s.healthConnect = false } }
-            TextButton(onClick = { app.appScope.launch(Dispatchers.IO) { HealthSync(c).backfill() }; message = "Writing all nights to Health Connect." }, enabled = on) { Text("Write all past nights") }
         }
     }
     MessageDialog(message) { message = null }
