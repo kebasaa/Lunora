@@ -7,7 +7,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.pm.ServiceInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -25,6 +24,7 @@ import io.github.kebasaa.lunora.alarm.AlarmOnly
 import io.github.kebasaa.lunora.alarm.AlarmRingActivity
 import io.github.kebasaa.lunora.alarm.AlarmRinger
 import io.github.kebasaa.lunora.alarm.AlarmScheduler
+import io.github.kebasaa.lunora.alarm.LockedAlarm
 import io.github.kebasaa.lunora.alarm.LockedAlarmService
 import io.github.kebasaa.lunora.core.alarm.AlarmData
 import io.github.kebasaa.lunora.core.alarm.AlarmEffect
@@ -139,7 +139,17 @@ class TrackingService : Service() {
         private fun deliver(c: Context, i: Intent) {
             val s = live
             if (s != null) { ContextCompat.getMainExecutor(c).execute { s.command(i) }; return }
-            runCatching { ContextCompat.startForegroundService(c, i) }
+            runCatching { ContextCompat.startForegroundService(c, i) }.onFailure { notStarted(c, i) }
+        }
+
+        /** Android refused to start the service. The alarm must ring all the same. */
+        private fun notStarted(c: Context, i: Intent?) {
+            val purpose = i?.getIntExtra(EXTRA_ARG, -1)
+            when (i?.action) {
+                ACTION_ALARM -> if (purpose == AlarmScheduler.DEADLINE || purpose == AlarmScheduler.SNOOZE_END) Notifications.backupAlarm(c)
+                // After a reboot, an update or a restart by Android the service would have set the alarm again, or gone on ringing.
+                null, ACTION_RESTORE -> LockedAlarm.rearm(c)
+            }
         }
     }
 
@@ -204,33 +214,41 @@ class TrackingService : Service() {
     private var fgType = 0
     private var fgNotification: Notification? = null
 
-    private fun micType() = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-    private fun fallbackType() = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+    /**
+     * The types to try, best first: the microphone if it may be used, then motion for a tracked night, or alarm for a
+     * night without tracking. Each of the last two also stands in for the other, so that the alarm rings in any case.
+     */
+    private fun types(wantMic: Boolean, action: String?): List<Int> {
+        val source = (rec ?: store.load())?.source
+        val tracked = action == ACTION_START || (source != null && source != AlarmOnly.SOURCE)
+        val rest = if (tracked) listOf(Notifications.TYPE_MOTION, Notifications.TYPE_ALARM) else listOf(Notifications.TYPE_ALARM, Notifications.TYPE_MOTION)
+        return ((if (wantMic) listOf(Notifications.TYPE_MICROPHONE) else emptyList()) + rest).distinct()
+    }
 
-    /** First `startForeground` of this service instance (01 §3). */
-    private fun goForeground(wantMic: Boolean) {
+    /** First `startForeground` of this service instance (01 §3). False if Android refused every type. */
+    private fun goForeground(wantMic: Boolean, action: String?): Boolean {
         val n = fgNotification ?: Notifications.tracking(this,
             getString(if (AlarmOnly.pending(this) != null) R.string.alarm_ringing else R.string.tracking_in_progress))
         fgNotification = n
-        if (wantMic) {
-            try {
-                ServiceCompat.startForeground(this, Notifications.ID_TRACKING, n, micType())
-                fgType = micType(); micAllowedThisStart = true; foreground = true; live = this
-                return
-            } catch (e: Exception) {
-                // Microphone FGS not allowed from the background: special use, motion only (02 §6.1).
-            }
+        for (type in types(wantMic, action)) {
+            // The microphone is refused from the background; then the night goes on with motion only (02 §6.1).
+            if (runCatching { ServiceCompat.startForeground(this, Notifications.ID_TRACKING, n, type) }.isFailure) continue
+            fgType = type
+            // Before Android 11 there is no microphone type, and no rule either.
+            micAllowedThisStart = wantMic && (Build.VERSION.SDK_INT < 30 || type == Notifications.TYPE_MICROPHONE)
+            foreground = true
+            live = this
+            return true
         }
-        ServiceCompat.startForeground(this, Notifications.ID_TRACKING, n, fallbackType())
-        fgType = fallbackType(); micAllowedThisStart = Build.VERSION.SDK_INT < 30 && wantMic; foreground = true; live = this
+        return false
     }
 
     /** While an activity of ours is visible, the service may add the microphone type (02 §6.1 step 4). */
     private fun upgradeToMic(): Boolean {
         if (micAllowedThisStart) return true
         return try {
-            ServiceCompat.startForeground(this, Notifications.ID_TRACKING, fgNotification!!, micType())
-            fgType = micType(); micAllowedThisStart = true; true
+            ServiceCompat.startForeground(this, Notifications.ID_TRACKING, fgNotification!!, Notifications.TYPE_MICROPHONE)
+            fgType = Notifications.TYPE_MICROPHONE; micAllowedThisStart = true; true
         } catch (e: Exception) { false }
     }
 
@@ -241,8 +259,14 @@ class TrackingService : Service() {
         val fromUi = intent?.getBooleanExtra(EXTRA_FROM_UI, false) == true
         // On API 29 there is no while-in-use rule, so a restart may record again.
         val wantMic = micWanted() && (fromUi || micActive || Build.VERSION.SDK_INT < 30)
-        if (!foreground) goForeground(wantMic)
-        else {
+        if (!foreground) {
+            if (!goForeground(wantMic, intent?.action)) {
+                // Android's own alarms stay set, and the watchdog tries again within 10 minutes.
+                notStarted(this, intent)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        } else {
             // A startForegroundService() call still needs a startForeground() reply: repeat the current type.
             runCatching { ServiceCompat.startForeground(this, Notifications.ID_TRACKING, fgNotification!!, fgType) }
         }
@@ -708,6 +732,7 @@ class TrackingService : Service() {
             }
             is AlarmEffect.StartRinging -> {
                 pipeline?.stopForAlarm()
+                Notifications.cancel(this, Notifications.ID_BACKUP_ALARM)
                 SleepAid.stop(this) // an all-night sleep sound would go on under the alarm
                 main.execute { ringer.start() }
                 notifyRinging(null)

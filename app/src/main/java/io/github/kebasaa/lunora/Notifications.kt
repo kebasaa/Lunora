@@ -6,9 +6,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import io.github.kebasaa.lunora.alarm.AlarmPlayer
 import io.github.kebasaa.lunora.alarm.AlarmRingActivity
 import io.github.kebasaa.lunora.tracking.TrackingService
 
@@ -19,6 +21,7 @@ object Notifications {
     const val CH_REPORT = "report"
     const val CH_SLEEP_AID = "sleep_aid"
     const val CH_WARNING = "warning"
+    const val CH_BACKUP_ALARM = "backup_alarm"
 
     const val ID_TRACKING = 1
     const val ID_REMINDER = 2
@@ -27,6 +30,12 @@ object Notifications {
     const val ID_INTERRUPTED = 5
     const val ID_ALARM_FAILED = 6
     const val ID_MIC = 7
+    const val ID_BACKUP_ALARM = 8
+
+    /** The types that Lunora's services use. Android knows the last two since version 14; before, no type is needed. */
+    val TYPE_MICROPHONE = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+    val TYPE_MOTION = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH else 0
+    val TYPE_ALARM = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED else 0
 
     fun createChannels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -45,6 +54,11 @@ object Notifications {
                 ch(CH_REPORT, R.string.channel_report, NotificationManager.IMPORTANCE_DEFAULT, silent = false),
                 ch(CH_SLEEP_AID, R.string.channel_sleep_aid, NotificationManager.IMPORTANCE_LOW),
                 ch(CH_WARNING, R.string.channel_warning, NotificationManager.IMPORTANCE_HIGH, silent = false),
+                ch(CH_BACKUP_ALARM, R.string.channel_backup_alarm, NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI, AlarmPlayer.ATTRIBUTES)
+                    enableVibration(true)
+                    setBypassDnd(true); lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                },
             ),
         )
     }
@@ -98,6 +112,28 @@ object Notifications {
             .addAction(0, c.getString(R.string.action_stop_alarm), serviceAction(c, TrackingService.ACTION_STOP, 12))
             .build()
     }
+
+    /**
+     * The last resort if Android refuses to start the service that rings: a notification that plays the phone's alarm
+     * sound over and over, without any service, until it is swiped away or Lunora is opened.
+     */
+    fun backupAlarm(c: Context) {
+        val n = NotificationCompat.Builder(c, CH_BACKUP_ALARM)
+            .setSmallIcon(R.drawable.ic_stat_moon)
+            .setContentTitle(c.getString(R.string.alarm_ringing))
+            .setContentText(c.getString(R.string.backup_alarm_text))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(c, MainActivity.ROUTE_RING))
+            .build()
+        n.flags = n.flags or Notification.FLAG_INSISTENT
+        post(c, ID_BACKUP_ALARM, n)
+    }
+
+    fun backupAlarmShown(c: Context) =
+        c.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == ID_BACKUP_ALARM }
 
     fun simple(c: Context, channel: String, id: Int, title: String, text: String, route: String? = null, autoCancel: Boolean = true) {
         if (Build.VERSION.SDK_INT >= 33 && !NotificationManagerCompat.from(c).areNotificationsEnabled()) return

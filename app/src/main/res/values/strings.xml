@@ -7,6 +7,7 @@
     <string name="channel_report">Weekly report</string>
     <string name="channel_sleep_aid">Sleep sounds</string>
     <string name="channel_warning">Problems</string>
+    <string name="channel_backup_alarm">Backup alarm</string>
     <string name="tracking_in_progress">Listening to your night</string>
     <string name="action_stop_tracking">End night</string>
     <string name="action_snooze">Snooze</string>
@@ -14,6 +15,7 @@
     <string name="action_stop">Stop</string>
     <string name="alarm_ringing">Good morning</string>
     <string name="alarm_ringing_text">Time to get up</string>
+    <string name="backup_alarm_text">Swipe this away to stop the sound, or tap to open Lunora.</string>
     <string name="alarm_snoozed">Snoozing</string>
     <string name="alarm_snoozed_until">Ringing again at %1$s</string>
     <string name="reminder_title">Wind down soon</string>
@@ -41,7 +43,6 @@
     <string name="aid_brown">Brown noise</string>
     <string name="shortcut_alarm">Sleep with alarm</string>
     <string name="shortcut_no_alarm">Sleep without alarm</string>
-    <string name="fgs_special_use">Sleep analysis from motion while the phone lies on the bed</string>
     <string name="interrupted_locked_text">The phone restarted during the night. The alarm is still set; unlock the phone to continue tracking.</string>
     <string name="widget_description">Tonight\'s alarm, with a button to start the night</string>
     <string name="widget_tracking">Tracking</string>

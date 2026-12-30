@@ -4,8 +4,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -84,8 +82,13 @@ class LockedAlarmService : Service() {
     )
 
     private fun ring() {
-        val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
-        ServiceCompat.startForeground(this, Notifications.ID_TRACKING, notification(null), type)
+        try {
+            ServiceCompat.startForeground(this, Notifications.ID_TRACKING, notification(null), Notifications.TYPE_ALARM)
+        } catch (e: Exception) {
+            Notifications.backupAlarm(this)
+            stopSelf()
+            return
+        }
         if (ringing) return
         ringing = true
         ringer.start()
@@ -142,8 +145,9 @@ class LockedAlarmService : Service() {
         const val ACTION_HAND_OVER = "hand_over"
         @Volatile var running = false
 
-        fun ring(c: Context) = runCatching {
-            ContextCompat.startForegroundService(c, Intent(c, LockedAlarmService::class.java).setAction(ACTION_RING))
+        fun ring(c: Context) {
+            runCatching { ContextCompat.startForegroundService(c, Intent(c, LockedAlarmService::class.java).setAction(ACTION_RING)) }
+                .onFailure { Notifications.backupAlarm(c) }
         }
 
         /** The phone was unlocked and the night is restored: the tracking service rings from now on. */

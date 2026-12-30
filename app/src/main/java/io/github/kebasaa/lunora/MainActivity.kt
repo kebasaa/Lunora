@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private var stoppedAt = 0L
+    /** Opened from the backup alarm: the real alarm can ring now, because Lunora is visible. */
+    private var ringMissed = false
 
     override fun onStop() {
         super.onStop()
@@ -108,7 +110,10 @@ class MainActivity : ComponentActivity() {
         // service may also take the microphone back after a restart in the background.
         window.decorView.postDelayed({
             val app = application as LunoraApp
-            if (AlarmOnly.pending(this) != null) AlarmOnly.restore(this, ringLate = false)
+            val ringLate = ringMissed || Notifications.backupAlarmShown(this)
+            Notifications.cancel(this, Notifications.ID_BACKUP_ALARM)
+            ringMissed = false
+            if (AlarmOnly.pending(this) != null) AlarmOnly.restore(this, ringLate)
             else if (app.tracking.live.value != null || io.github.kebasaa.lunora.tracking.RecoveryStore(this).load() != null) {
                 io.github.kebasaa.lunora.tracking.TrackingService.send(this, io.github.kebasaa.lunora.tracking.TrackingService.ACTION_MAINTAIN, fromUi = true)
             }
@@ -128,6 +133,7 @@ class MainActivity : ComponentActivity() {
             "sleepaid" -> nav.push("sleepaid")
             "programmes" -> nav.push("programmes")
             "night" -> Unit
+            ROUTE_RING -> ringMissed = true
             else -> if (route.startsWith("prestart")) { nav.tab = "alarm"; nav.stack.clear(); app.pendingStartMethod = if ("reminder" in route) "reminder" else "button"; app.launchTick.value++ }
                 else if (route.startsWith("journal:")) { nav.stack.clear(); nav.tab = "journal"; nav.night = route.removePrefix("journal:") }
         }
@@ -141,6 +147,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_ROUTE = "route"
+        const val ROUTE_RING = "ring"
         const val EXTRA_METHOD = "method"
         const val ACTION_START_ALARM = "io.github.kebasaa.lunora.START_ALARM"
         const val ACTION_START_NO_ALARM = "io.github.kebasaa.lunora.START_NO_ALARM"
