@@ -24,7 +24,7 @@ Good to know:
 - Lunora is not a medical device.
 - You can stop at any time. Please tell me, so that I can invite someone else.
 
-Problems or ideas: [contact address]
+Problems or ideas: kebasaa.dev@gmail.com
 
 Thank you!
 ```

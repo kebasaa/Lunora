@@ -98,5 +98,5 @@ If you add words to a screenshot, don't use "best", "number 1", "new" or prices,
 ## Other fields
 
 - **Store settings → App category:** App, Health & Fitness
-- **Store settings → Contact details:** the public address for Lunora; website `https://github.com/kebasaa/Lunora`. The phone number is optional.
+- **Store settings → Contact details:** email `kebasaa.dev@gmail.com`, which everyone can see on the store page; website `https://github.com/kebasaa/Lunora`. The phone number is optional.
 - **Not in any of these texts:** donations, or that everything would be free for ever.

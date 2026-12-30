@@ -10,7 +10,7 @@ In the Play Console: **Monitor and improve → Policy and programs → App conte
 https://kebasaa.github.io/Lunora/privacy
 ```
 
-It must be online before you enter it, with the contact address filled in. See step 2 of the [release guide](release-guide.md).
+It must be online before you enter it. See step 2 of the [release guide](release-guide.md).
 
 ## App access
 
@@ -24,7 +24,7 @@ If the Console asks about the advertising ID: no, the app doesn't use one.
 
 ## Age rating
 
-**Start questionnaire** → your contact address → category for tools and other apps (not game, not social network).
+**Start questionnaire** → `kebasaa.dev@gmail.com` → category for tools and other apps (not game, not social network).
 
 | Question about | Answer |
 |---|---|

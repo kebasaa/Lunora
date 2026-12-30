@@ -5,15 +5,15 @@ Google moves its buttons now and then. If something isn't where it says here, us
 ## 1. Before you begin
 
 - [ ] Google Play support has answered whether a personal account is enough ([text](forms.md#question-for-google-play-support))
-- [ ] You have a public email address for Lunora
+- [ ] You can read and answer mail to `kebasaa.dev@gmail.com`
 - [ ] Lunora was checked on a real phone ([checklist](../device-test-checklist.md)), above all the alarm
 - [ ] The key exists and the `.aab` file was built ([guide](upload-key.md))
 
 ## 2. Put the privacy policy online
 
-1. Replace `CONTACT-ADDRESS-TO-ADD` in `docs/privacy.md` with the address. This has to be in the branch `main`.
+1. `docs/privacy.md` has to be in the branch `main`.
 2. On GitHub: **Settings → Pages**. Under **Build and deployment** choose **Deploy from a branch**, then branch **main**, folder **/docs**, and **Save**.
-3. Wait a few minutes and open <https://kebasaa.github.io/Lunora/privacy>. The page must open, and the address must be right.
+3. Wait a few minutes and open <https://kebasaa.github.io/Lunora/privacy>. The page must open, and at the end it must show `kebasaa.dev@gmail.com`.
 
 ## 3. Create the app
 
@@ -26,7 +26,7 @@ Google moves its buttons now and then. If something isn't where it says here, us
 This checks that the file is accepted and the version from Google Play works. No review is needed for it in most cases.
 
 1. **Test and release → Testing → Internal testing**, tab **Testers** → **Create email list**. Give it a name, add your own Google address, **Save changes**, **Create**.
-2. Tick the list, enter the contact address for feedback, **Save**.
+2. Tick the list, enter `kebasaa.dev@gmail.com` for feedback, **Save**.
 3. **Create new release**. When asked about app signing, let Google create and keep the key. Nothing else to do there.
 4. Drag in the `.aab` file. It is inside the zip that GitHub gave you.
 5. Release notes:
@@ -61,7 +61,7 @@ New personal accounts must do this before they may release.
 
 1. **Test and release → Testing → Closed testing → Manage track**.
 2. Choose the countries of your testers.
-3. Tab **Testers** → **Create email list** → paste the addresses, separated by commas → **Save changes**. Tick the list, add the contact address, **Save**.
+3. Tab **Testers** → **Create email list** → paste the addresses, separated by commas → **Save changes**. Tick the list, add `kebasaa.dev@gmail.com` for feedback, **Save**.
 4. **Create new release** → **Add from library** and take the file from the internal test, or upload a new one with a higher `versionCode` → release notes → **Next** → **Save**.
 5. **Publishing overview** → send for review. This can take a few days.
 6. After that, copy the link in the tab **Testers** and send the [invitation](testers.md#invitation).

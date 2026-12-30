@@ -64,4 +64,4 @@ If Lunora handles data differently in a new version, this page and the date at t
 
 ## Contact
 
-Questions about privacy: **CONTACT-ADDRESS-TO-ADD** <!-- TODO: the public address for Lunora, before the page goes online -->, or open an issue at [github.com/kebasaa/Lunora](https://github.com/kebasaa/Lunora/issues). Issues are public, so please don't write anything private there.
+Questions about privacy: [kebasaa.dev@gmail.com](mailto:kebasaa.dev@gmail.com), or open an issue at [github.com/kebasaa/Lunora](https://github.com/kebasaa/Lunora/issues). Issues are public, so please don't write anything private there.
