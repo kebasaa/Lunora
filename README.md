@@ -83,10 +83,10 @@ For reliable overnight tracking, exclude Lunora from battery optimisation, allow
 
 APKs are built by GitHub Actions (`.github/workflows/android.yml`), which runs lint, the unit tests and `assembleDebug`. It does not run on ordinary pushes or pull requests, only:
 
-- **On demand:** Actions → *Android build* → *Run workflow*. The APK is attached to the run as an artifact.
+- **On demand:** Actions → *Android build* → *Run workflow*. The APK is then in the draft release *Test build* under Releases, which only people with write access can see.
 - **On a release tag:** pushing a tag such as `v0.1.0` builds the app and attaches the APK to the matching GitHub release, which is created if it doesn't exist yet. The release APK is signed when the four `LUNORA_KEY*` secrets are set in the repository; otherwise the debug APK is attached.
 
-With these secrets, every run also builds the signed app bundle (`.aab`) for Google Play, as the artifact `lunora-release-aab`. How to create the key and the secrets: [`docs/play-store/upload-key.md`](docs/play-store/upload-key.md).
+With these secrets, every run also builds the signed app bundle (`.aab`) for Google Play, in the same draft. How to create the key and the secrets: [`docs/play-store/upload-key.md`](docs/play-store/upload-key.md).
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0

@@ -69,7 +69,7 @@ Lunora needs Android 10 or newer and a phone with a microphone. Tracking with th
 
 ## Screenshots
 
-Use the invented nights, never your own. **Importing mixes them with the nights already in the app**, so use a phone without your own nights. The debug APK (`lunora-debug-apk`) also works: it is a separate app next to the normal one, with its own data.
+Use the invented nights, never your own. **Importing mixes them with the nights already in the app**, so use a phone without your own nights. The debug APK (the file ending in `-debug.apk`) also works: it is a separate app next to the normal one, with its own data.
 
 1. The journal and the trends go by date, so make the nights fresh. `2027-01-15` is the day of the screenshots:
 

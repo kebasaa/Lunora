@@ -101,5 +101,5 @@ Auto-backup includes only the database and settings (`dataExtractionRules` / `fu
 
 ## CI
 `.github/workflows/android.yml` runs only by hand (`workflow_dispatch`) or on a pushed `v*` tag, never on ordinary pushes or pull requests.
-The `build` job sets up JDK 17 and `gradle/actions/setup-gradle` (which validates the wrapper jar), then runs `lintDebug`, `test` (all modules) and `assembleDebug`, and uploads the debug APK as an artifact.
-The `release` job builds a signed release APK and a signed app bundle (`.aab`, for Google Play, an artifact only) when the four `LUNORA_KEY*` secrets exist. On a `v*` tag it attaches the signed APK, or the debug APK when there are no secrets, to the GitHub release for that tag, creating the release if needed.
+The `build` job sets up JDK 17 and `gradle/actions/setup-gradle` (which validates the wrapper jar), then runs `lintDebug`, `test` (all modules) and `assembleDebug`, and saves the debug APK in the draft release *Test build*. Each run replaces that draft, and only people with write access see it. Artifacts aren't used for this, because all repositories of the account share 500 MB for them.
+The `release` job builds a signed release APK and a signed app bundle (`.aab`, for Google Play, only in the draft) when the four `LUNORA_KEY*` secrets exist. On a `v*` tag it attaches the signed APK, or the debug APK when there are no secrets, to the GitHub release for that tag, creating the release if needed.

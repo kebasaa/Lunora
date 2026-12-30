@@ -2,6 +2,8 @@ name: Android build
 
 # Runs only when started by hand (Actions → Android build → Run workflow) or when a
 # version tag (v*) is pushed. A tag build attaches the APK to the GitHub release.
+# Every run puts its files in the draft release "Test build", which only people with write access
+# can see. Not saved as artifacts: those share 500 MB with all other repositories of the account.
 # With the signing secrets it also builds the .aab file for Google Play (docs/play-store/upload-key.md).
 on:
   workflow_dispatch:
@@ -15,10 +17,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  DRAFT: test-build
+
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -48,16 +55,26 @@ jobs:
       - name: Assemble debug APK
         run: ./gradlew --no-daemon assembleDebug
 
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: lunora-debug-apk
-          retention-days: 7
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+      # Replaces the draft of the previous run, so that it never holds files of two versions.
+      - name: Save debug APK in the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          draft=$(gh release view "$DRAFT" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$draft" = "true" ]; then
+            gh release delete "$DRAFT" --yes
+          elif [ "$draft" = "false" ]; then
+            echo "::error::The release $DRAFT was published. Delete it on GitHub, then run the build again."
+            exit 1
+          fi
+          gh release create "$DRAFT" app/build/outputs/apk/debug/*.apk --draft --title "Test build" \
+            --notes "Built from $GITHUB_REF_NAME, commit $GITHUB_SHA. Don't publish this draft: the next build replaces it."
 
       - name: Upload reports
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: reports
@@ -68,7 +85,7 @@ jobs:
 
   release:
     # Signed release APK and .aab when the four LUNORA_KEY* secrets exist; otherwise the debug APK is used.
-    # The .aab is only an artifact of the run: it is uploaded to Google Play by hand.
+    # The .aab is only in the draft release: it is uploaded to Google Play by hand.
     # On a v* tag the chosen APK is attached to the GitHub release (created if it doesn't exist).
     needs: build
     runs-on: ubuntu-latest
@@ -81,7 +98,7 @@ jobs:
     steps:
       - name: Nothing to do
         if: env.HAS_SIGNING != 'true' && env.IS_TAG != 'true'
-        run: echo "No signing secrets and not a release tag; the debug APK artifact is the result of this run."
+        run: echo "No signing secrets and not a release tag; the debug APK in the draft release is the result of this run."
 
       - uses: actions/checkout@v7
         if: env.HAS_SIGNING == 'true' || env.IS_TAG == 'true'
@@ -108,30 +125,25 @@ jobs:
           ./gradlew --no-daemon assembleRelease bundleRelease
           rm -f "$RUNNER_TEMP/release.jks"
 
-      - name: Upload signed release APK
+      # The bundle gets the name of the APK: Lunora-v0.3.0.aab.
+      - name: Save signed APK and app bundle in the draft release
         if: env.HAS_SIGNING == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: lunora-release-apk
-          retention-days: 14
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-
-      - name: Upload signed app bundle for Google Play
-        if: env.HAS_SIGNING == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: lunora-release-aab
-          retention-days: 14
-          path: app/build/outputs/bundle/release/*.aab
-          if-no-files-found: error
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -n1)
+          aab="$RUNNER_TEMP/$(basename "$apk" .apk).aab"
+          cp app/build/outputs/bundle/release/*.aab "$aab"
+          gh release upload "$DRAFT" "$apk" "$aab" --clobber
 
       - name: Fetch debug APK (no signing secrets)
         if: env.IS_TAG == 'true' && env.HAS_SIGNING != 'true'
-        uses: actions/download-artifact@v8
-        with:
-          name: lunora-debug-apk
-          path: app/build/outputs/apk/debug
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release download "$DRAFT" --pattern '*-debug.apk' --dir app/build/outputs/apk/debug
 
       - name: Attach APK to the GitHub release
         if: env.IS_TAG == 'true'

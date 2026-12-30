@@ -28,7 +28,7 @@ This checks that the file is accepted and the version from Google Play works. No
 1. **Test and release → Testing → Internal testing**, tab **Testers** → **Create email list**. Give it a name, add your own Google address, **Save changes**, **Create**.
 2. Tick the list, enter `kebasaa.dev@gmail.com` for feedback, **Save**.
 3. **Create new release**. When asked about app signing, let Google create and keep the key. Nothing else to do there.
-4. Drag in the `.aab` file. It is inside the zip that GitHub gave you.
+4. Drag in the `.aab` file that you downloaded from GitHub.
 5. Release notes:
 
 ```text

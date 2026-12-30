@@ -61,12 +61,14 @@ GitHub never shows a secret again, not even to you. If something is wrong, enter
 
 1. On GitHub: **Actions** → on the left **Android build** → **Run workflow** → choose the branch → green **Run workflow**.
 2. Wait until both jobs have a green tick. If one is red, open it and copy the last lines.
-3. Click the run. At the bottom, under **Artifacts**, are:
-   - `lunora-release-aab`: a zip with the `.aab` file, for Google Play
-   - `lunora-release-apk`: the signed app for installing by hand
-   - `lunora-debug-apk`: the test version
+3. Open <https://github.com/kebasaa/Lunora/releases>. The draft **Test build** has these files, with the current version number. If you don't see them, click **Assets**.
+   - `Lunora-v0.3.0.aab`: for Google Play
+   - `Lunora-v0.3.0.apk`: the signed app for installing by hand
+   - `Lunora-v0.3.0-debug.apk`: the test version
 
-If `lunora-release-aab` is missing, one of the four secrets is missing or its name is wrong.
+Only you can see this draft. **Don't publish it:** the next build replaces it.
+
+If the `.aab` file is missing, one of the four secrets is missing or its name is wrong.
 
 ## Each new version
 
