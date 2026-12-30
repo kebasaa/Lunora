@@ -48,7 +48,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
 
     fun needed(p: Step) = when (p) {
         Step.WELCOME -> true
-        Step.MICROPHONE -> NightMode.needsMic(c, s)
+        Step.MICROPHONE -> NightMode.needsNotice(c, s)
         Step.NOTIFICATIONS -> Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         Step.ALARMS -> !AlarmScheduler.canScheduleExact(c)
@@ -72,32 +72,32 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 Step.WELCOME -> StepText("Welcome to Lunora",
                     "An alarm that can follow your night and wake you when you sleep lightly.",
                     "Everything stays on this phone. No account, no ads, nothing to buy.")
-                Step.MICROPHONE -> StepText("Follow your sleep",
-                    "With the microphone, Lunora hears you turn over, snore or talk. That is how it knows when you sleep lightly.",
-                    "Sound is analysed on the phone. Only short clips are kept, never the whole night. Without the microphone, Lunora is a normal alarm.")
+                Step.MICROPHONE -> StepText(MIC_NOTICE_TITLE, *MIC_NOTICE.toTypedArray())
                 Step.NOTIFICATIONS -> StepText("Notifications", "Used for the alarm, bedtime reminders and your weekly report.")
                 Step.ALARMS -> StepText("Ring on time", "Android needs your permission before Lunora can ring at an exact time.")
                 Step.BATTERY -> StepText("Keep tracking overnight",
-                    "Some phones stop apps at night to save power, even while they track your sleep. Android will ask whether Lunora may run in the background, so that this doesn't happen.",
+                    "Some phones stop apps at night to save power, even while they track your sleep. An exception in Android's battery settings prevents that.",
+                    BATTERY_HELP,
                     "Lunora only tracks during a night you start, and stops when it ends. It doesn't keep running during the day.")
             }
             MainButton(when (step) {
                 Step.WELCOME -> "Continue"
-                Step.ALARMS -> "Open settings"
+                Step.MICROPHONE -> "Agree"
+                Step.ALARMS, Step.BATTERY -> "Open settings"
                 else -> "Allow"
             }) {
                 when (step) {
                     Step.WELCOME -> next()
-                    Step.MICROPHONE -> { s.micAsked = true; permission.launch(Manifest.permission.RECORD_AUDIO) }
+                    Step.MICROPHONE -> { s.micAgreed = true; s.micAsked = true; permission.launch(Manifest.permission.RECORD_AUDIO) }
                     Step.NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     Step.ALARMS -> {
                         if (Build.VERSION.SDK_INT >= 31) c.startActivity(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, app))
                         next()
                     }
-                    Step.BATTERY -> { c.startActivity(Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app)); next() }
+                    Step.BATTERY -> { openBatterySettings(c); next() }
                 }
             }
-            if (step != Step.WELCOME) TextButton(onClick = { if (step == Step.MICROPHONE) s.micAsked = true; next() }) { Text("Not now") }
+            if (step != Step.WELCOME) TextButton(onClick = { if (step == Step.MICROPHONE) NightMode.declineMic(c, s); next() }) { Text("Not now") }
         }
     }
 }

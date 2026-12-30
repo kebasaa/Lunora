@@ -101,6 +101,10 @@ class Settings(context: Context) {
     var micAsked: Boolean
         get() = prefs.getBoolean("micAsked", false)
         set(v) = put { putBoolean("micAsked", v) }
+    /** The user agreed to the notice about recording at night. Nothing is recorded before that. */
+    var micAgreed: Boolean
+        get() = prefs.getBoolean("micAgreed", false)
+        set(v) = put { putBoolean("micAgreed", v) }
     var movementSource: MovementSourceSetting
         get() = MovementSourceSetting.valueOf(str("movementSource", MovementSourceSetting.MICROPHONE.name))
         set(v) = put { putString("movementSource", v.name) }

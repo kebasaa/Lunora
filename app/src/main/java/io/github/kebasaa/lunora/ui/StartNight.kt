@@ -61,7 +61,7 @@ fun nextAlarmMs(minutes: Int): Long =
 fun openAppSettings(c: Context) =
     c.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}")))
 
-private enum class Ask { EXACT, RESTRICTED, AFTERNOON, STORAGE, NEEDS_TRACKING, CHARGE, NOTES }
+private enum class Ask { MICROPHONE, EXACT, RESTRICTED, AFTERNOON, STORAGE, NEEDS_TRACKING, CHARGE, NOTES }
 
 /**
  * Everything between "Start" and the night: permissions, warnings, the charging prompt, and then either a tracked night
@@ -100,6 +100,7 @@ fun rememberStartNight(): () -> Unit {
         if (app.tracking.live.value != null) return // a shortcut, while a night or an alarm is already set
         val none = s.alarmType == AlarmType.NONE
         if (!none && !AlarmScheduler.canScheduleExact(c)) { ask = Ask.EXACT; return }
+        if (NightMode.needsNoticeAtStart(c, s)) { ask = Ask.MICROPHONE; return }
         val missing = buildList {
             // Asked once. After a refusal nights are alarm only, and the alarm screen offers the permission.
             if (s.trackingEnabled && NightMode.needsMic(c, s) && !s.micAsked) add(Manifest.permission.RECORD_AUDIO)
@@ -131,6 +132,11 @@ fun rememberStartNight(): () -> Unit {
 
     when (ask) {
         null -> Unit
+        Ask.MICROPHONE -> MicNotice(
+            onDismiss = { ask = null },
+            onDecline = { NightMode.declineMic(c, s); proceed() },
+            onAgree = { s.micAgreed = true; proceed() },
+        )
         Ask.NOTES -> NotesSheet(onDismiss = { ask = null }) { launchNight(true) }
         Ask.CHARGE -> {
             // Plugging in is the answer: the night starts by itself.
@@ -188,7 +194,7 @@ fun rememberStartNight(): () -> Unit {
     return { track = null; proceed() }
 }
 
-/** Switches tracking on, asking for the microphone if it is needed. [onDone] gets whether tracking can run now. */
+/** Switches tracking on, after the notice and Android's question if the microphone is needed. [onDone] gets whether tracking can run now. */
 @Composable
 fun rememberEnableTracking(onDone: (Boolean) -> Unit): () -> Unit {
     val c = LocalContext.current
@@ -198,9 +204,19 @@ fun rememberEnableTracking(onDone: (Boolean) -> Unit): () -> Unit {
         if (!ok && (c as? android.app.Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false) openAppSettings(c)
         onDone(NightMode.canTrack(c, s))
     }
+    var notice by remember { mutableStateOf(false) }
+    if (notice) MicNotice(
+        onDismiss = { notice = false },
+        onDecline = { notice = false; NightMode.declineMic(c, s); onDone(NightMode.canTrack(c, s)) },
+        onAgree = {
+            notice = false
+            s.micAgreed = true
+            s.trackingEnabled = true
+            if (NightMode.needsMic(c, s)) { s.micAsked = true; launcher.launch(Manifest.permission.RECORD_AUDIO) } else onDone(true)
+        },
+    )
     return {
-        s.trackingEnabled = true
-        if (NightMode.needsMic(c, s)) { s.micAsked = true; launcher.launch(Manifest.permission.RECORD_AUDIO) } else onDone(true)
+        if (NightMode.needsNotice(c, s)) { notice = true } else { s.trackingEnabled = true; onDone(true) }
     }
 }
 

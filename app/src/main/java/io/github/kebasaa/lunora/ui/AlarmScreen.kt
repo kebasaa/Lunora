@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -184,6 +185,7 @@ private fun AlarmSet(a: AlarmData, now: Long) {
 @Composable
 private fun Warnings(c: Context) {
     val pm = c.getSystemService(PowerManager::class.java)
+    var batteryHelp by remember { mutableStateOf(false) }
     val items = buildList<Pair<String, () -> Unit>> {
         val audio = c.getSystemService(android.media.AudioManager::class.java)
         if (LunoraApp.instance.settings.alarmVolume == null && audio.getStreamVolume(android.media.AudioManager.STREAM_ALARM) == 0)
@@ -196,7 +198,7 @@ private fun Warnings(c: Context) {
                 c.startActivity(Intent(AndroidSettings.ACTION_SOUND_SETTINGS))
             })
         if (NightMode.canTrack(c, LunoraApp.instance.settings) && !pm.isIgnoringBatteryOptimizations(c.packageName)) add("Battery optimisation may stop Lunora at night." to {
-            c.startActivity(Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${c.packageName}")))
+            batteryHelp = true
         })
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             add("Notifications are off, so reminders and reports can't be shown." to {
@@ -207,6 +209,12 @@ private fun Warnings(c: Context) {
                 c.startActivity(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${c.packageName}")))
             })
     }
+    if (batteryHelp) AlertDialog(
+        onDismissRequest = { batteryHelp = false },
+        title = { Text("Let Lunora run at night") }, text = { Text(BATTERY_HELP) },
+        confirmButton = { TextButton(onClick = { batteryHelp = false; openBatterySettings(c) }) { Text("Open settings") } },
+        dismissButton = { TextButton(onClick = { batteryHelp = false }) { Text("Cancel") } },
+    )
     if (items.isEmpty()) return
     Section {
         items.forEach { (t, a) ->

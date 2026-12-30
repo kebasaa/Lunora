@@ -237,7 +237,7 @@ private fun WeatherPage(onBack: () -> Unit) = Page("Weather", onBack) {
             message = if (ok) "Weather is on. Lunora notes your rough position (about 1 km) when a night starts, and asks open-meteo.com for that night's weather after it ends."
             else "Weather needs the approximate location permission."
         }
-        Toggle("Add the night's weather", on, "Uses the internet once per night (open-meteo.com) and your approximate location") { v ->
+        Toggle("Add the night's weather", on, "Lunora notes your approximate location when a night starts, and sends it once to open-meteo.com after the night to get the weather") { v ->
             if (v && !WeatherFetch.hasPermission(c)) locPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
             else { s.weather = v; on = v }
         }
