@@ -4,13 +4,13 @@
 
 | Concern | Choice | Why |
 |---|---|---|
-| Language | Kotlin 2.1 (JVM 17) | First-class on Android; the same language for app and pure logic. |
+| Language | Kotlin 2.4 (JVM 17) | First-class on Android; the same language for app and pure logic. |
 | UI | Jetpack Compose + Material 3 | Small, declarative, no XML layouts; Apache-2.0. |
 | Storage | Room (SQLite) + SharedPreferences | Typed queries and migrations; all data stays in app-private storage. |
 | Background | Foreground `Service` + `AlarmManager.setAlarmClock` + broadcast receivers | The only APIs that give exact, Doze-exempt alarms and an all-night microphone. WorkManager is used for nothing time-critical. |
 | Audio | `AudioRecord` (PCM 16-bit mono, 44.1 kHz) + own DSP in `:core` | No native code to build; testable on the JVM. |
 | Sound classifier | YAMNet (Apache-2.0, TFLite on LiteRT) behind the `ChunkClassifier` interface, fused with the DSP rules in `:core` | Resampling, class mapping, grid interpolation and fusion are pure Kotlin in `:core` and unit-tested; `:app` holds only the interpreter wrapper (decisions.md D23). |
-| Build | Gradle 8.14 wrapper, AGP 8.10, GitHub Actions | Built only in CI. |
+| Build | Gradle 9.7 wrapper, AGP 9.3, GitHub Actions | Built only in CI. |
 
 Every dependency is Apache-2.0 or MIT/BSD and GPL-3.0 compatible. There is no Google Play Services, Firebase, analytics,
 ads, billing or accounts. The only network use is the opt-in weather lookup: one request per night to open-meteo.com (no key), carrying a position rounded to about 1 km. `dependenciesInfo` is excluded from the APK so

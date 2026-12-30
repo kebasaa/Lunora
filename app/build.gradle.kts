@@ -1,9 +1,7 @@
-import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
@@ -52,7 +50,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -75,11 +72,14 @@ android {
     }
     // The YAMNet model is memory-mapped from the APK, so it must be stored uncompressed.
     androidResources { noCompress += "tflite" }
+}
 
-    // Lunora-v0.3.0-debug.apk or Lunora-v0.3.0.apk; versionName already includes the "-debug" suffix.
-    applicationVariants.all {
-        val apkName = "Lunora-v$versionName.apk"
-        outputs.all { (this as BaseVariantOutputImpl).outputFileName = apkName }
+// Lunora-v0.3.0-debug.apk or Lunora-v0.3.0.apk; versionName already includes the "-debug" suffix.
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set(output.versionName.map { "Lunora-v$it.apk" })
+        }
     }
 }
 
