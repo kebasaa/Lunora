@@ -56,6 +56,27 @@ class AlarmOnlyTest {
         assertFalse(NightMode.canTrack(c, s))
     }
 
+    @Test fun nothingIsRecordedBeforeTheNoticeIsAgreedTo() {
+        val s = Settings(c)
+        assertTrue(NightMode.needsNoticeAtStart(c, s))
+        NightMode.declineMic(c, s)
+        assertFalse("asked once", NightMode.needsNoticeAtStart(c, s))
+        assertTrue("again before the permission", NightMode.needsNotice(c, s))
+
+        // Already allowed, for example before the update to 0.3: the notice still comes first.
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        assertTrue(NightMode.needsNoticeAtStart(c, s))
+        NightMode.declineMic(c, s)
+        assertFalse(NightMode.canTrack(c, s))
+        assertFalse(NightMode.needsNoticeAtStart(c, s))
+
+        s.trackingEnabled = true
+        s.micAgreed = true
+        assertFalse(NightMode.needsNotice(c, s))
+        assertFalse(NightMode.needsNoticeAtStart(c, s))
+        assertTrue(NightMode.canTrack(c, s))
+    }
+
     @Test fun startSetsTheAlarmClockAndRunsNoService() {
         val at = inHours(8)
         assertTrue(AlarmOnly.start(c, at))
