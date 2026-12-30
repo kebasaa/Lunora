@@ -55,7 +55,7 @@ object WakeWindow {
 object WallClock {
     /** Next occurrence of [time] in [zone] strictly after [now]. */
     fun nextOccurrence(time: LocalTime, zone: ZoneId, now: Instant): Instant {
-        val today = LocalDate.ofInstant(now, zone)
+        val today = now.atZone(zone).toLocalDate()
         var candidate = ZonedDateTime.of(today, time, zone).toInstant()
         if (!candidate.isAfter(now)) candidate = ZonedDateTime.of(today.plusDays(1), time, zone).toInstant()
         return candidate

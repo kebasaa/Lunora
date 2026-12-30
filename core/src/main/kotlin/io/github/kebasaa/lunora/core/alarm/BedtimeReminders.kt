@@ -3,7 +3,6 @@ package io.github.kebasaa.lunora.core.alarm
 import kotlinx.serialization.Serializable
 import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -40,7 +39,7 @@ object BedtimeReminders {
      * moves to the previous day correctly when it crosses midnight (Lunora fix, 12 #23).
      */
     fun next(goals: List<DayGoal>, zone: ZoneId, now: Instant): Next? {
-        val today = LocalDate.ofInstant(now, zone)
+        val today = now.atZone(zone).toLocalDate()
         var best: Next? = null
         for (g in goals) {
             if (!g.enabled || g.reminderOffsetMinutes < 0) continue
