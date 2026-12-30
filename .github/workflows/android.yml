@@ -60,6 +60,10 @@ jobs:
           key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
           restore-keys: robolectric-
 
+      # The invented nights that one of the tests imports. They aren't in the repository.
+      - name: Make the demo nights
+        run: python3 tools/make_demo_nights.py --last 2027-01-15
+
       # --continue: the tests of :core also run if those of :app fail.
       - name: Unit tests
         run: ./gradlew --no-daemon --continue test

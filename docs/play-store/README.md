@@ -11,7 +11,7 @@ Everything that is needed for Google Play, in the order in which you need it. Go
 | 5. Videos that Google asks for | [videos.md](videos.md) |
 | 6. Messages for your testers | [testers.md](testers.md) |
 
-Pictures: [icon-512.png](icon-512.png) and [feature-graphic.png](feature-graphic.png), made by `tools/make_store_images.py`. Nights for the screenshots: [demo-nights.zip](demo-nights.zip), all invented, made by `tools/make_demo_nights.py`.
+Pictures: [icon-512.png](icon-512.png) and [feature-graphic.png](feature-graphic.png), made by `tools/make_store_images.py`. Nights for the screenshots: `demo-nights.zip`, all invented. You make this file yourself with `tools/make_demo_nights.py`, see [listing.md](listing.md#screenshots); it isn't in the repository.
 
 The public contact address for Lunora is `kebasaa.dev@gmail.com`: for the store page, the forms, the testers and the [privacy policy](../privacy.md).
 

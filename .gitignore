@@ -8,4 +8,6 @@ local.properties
 captures/
 *.keystore
 *.jks
+# Made by tools/make_demo_nights.py, new for each set of screenshots.
+docs/play-store/demo-nights.zip
 archive/

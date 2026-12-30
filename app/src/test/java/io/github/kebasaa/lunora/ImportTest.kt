@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,10 +62,13 @@ class ImportTest {
         }
     }
 
-    /** The invented nights for the screenshots. Unit tests run in the folder of the module. */
+    /**
+     * The invented nights for the screenshots, made by tools/make_demo_nights.py. The file isn't in the repository: CI makes
+     * it before the tests, elsewhere this test is skipped without it. Unit tests run in the folder of the module.
+     */
     @Test fun demoNights() {
         val file = File("../docs/play-store/demo-nights.zip")
-        assertTrue(file.absolutePath, file.exists())
+        assumeTrue("${file.absolutePath} is missing", file.exists())
         runBlocking {
             val r = file.inputStream().use { exporter.importArchive(it, replace = false) }
             assertEquals(0, r.skipped)
