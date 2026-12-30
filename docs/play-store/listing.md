@@ -66,7 +66,7 @@ Lunora needs Android 10 or newer and a phone with a microphone. Tracking with th
 |---|---|---|
 | App icon | [icon-512.png](icon-512.png) | 512 × 512, PNG, at most 1 MB |
 | Feature graphic | [feature-graphic.png](feature-graphic.png) | 1024 × 500, JPEG or PNG without transparency |
-| Phone screenshots | you take them, see below | 2 to 8, PNG or JPEG without transparency, at most 8 MB each, the long side at most 2.3 times the short one |
+| Phone screenshots | [screenshots](screenshots), more to come, see below | 2 to 8, PNG or JPEG without transparency, at most 8 MB each, the long side at most 2.3 times the short one |
 
 ## Screenshots
 
@@ -90,7 +90,13 @@ uv run --no-project --with tzdata python tools/make_demo_nights.py --last 2027-0
    6. Sleep sounds
    7. Profile → Privacy
 6. Check that no real place, name or night is visible. The invented place is called "Demo Town".
-7. Afterwards: **Profile → Your data → Erase all data**, only in the app with the invented nights.
+7. Cut off the phone's own bars and drop hidden information. Give the files in the order for the store; the results are in `docs/play-store/screenshots/`:
+
+```powershell
+uv run --no-project --with pillow python tools/make_store_screenshots.py first.png second.png
+```
+
+8. Afterwards: **Profile → Your data → Erase all data**, only in the app with the invented nights.
 
 The invented nights have no sound clips, so the part "Sounds" of a night is empty. Leave it out of the pictures.
 
