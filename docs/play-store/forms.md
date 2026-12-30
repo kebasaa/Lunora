@@ -1,6 +1,6 @@
 # Answers for Google's forms
 
-In the Play Console: **Monitor and improve → Policy and programs → App content**. Each form has its own **Start** button there. The answers below fit version 0.9.0 of the app. They are based on its code and on Google's help pages of 30 December 2026. **You sign for them, so read each one and check that you agree.** The wording in the Console can differ.
+In the Play Console: **Monitor and improve → Policy and programs → App content**. Each form has its own **Start** button there. The answers below fit version 0.9.1 of the app. They are based on its code and on Google's help pages of 30 December 2026. **You sign for them, so read each one and check that you agree.** The wording in the Console can differ.
 
 "Uncertain" means that Google's pages don't answer the question clearly.
 

@@ -4,7 +4,7 @@
 
 Lunora (from *Luna* and *Aurora*) is a free, open-source smart alarm for Android. It wakes you at a light moment inside a time window you choose, tracks your sleep if you let it, and records short clips of snoring, sleep talking and other night sounds that you can play back and export. All features are available to everyone. There are no accounts, ads, trackers or subscriptions, and your data stays on your phone.
 
-> **Beta software (0.9.0).** Lunora is still being tested, so expect bugs and changes. Sleep phases, awake times and snoring are estimates that haven't been checked over several nights yet. Set a second alarm when it really matters that you wake up, and export your nights before you update.
+> **Beta software (0.9.1).** Lunora is still being tested, so expect bugs and changes. Sleep phases, awake times and snoring are estimates that haven't been checked over several nights yet. Set a second alarm when it really matters that you wake up, and export your nights before you update.
 
 ## Features
 
@@ -82,7 +82,7 @@ For reliable overnight tracking, exclude Lunora from battery optimisation, allow
 
 APKs are built by GitHub Actions (`.github/workflows/android.yml`), which runs lint, the unit tests and `assembleDebug`. It does not run on ordinary pushes or pull requests, only:
 
-- **For a release:** publishing a release on GitHub, with a new tag such as `v0.9.0`, builds the app and attaches the files to it after about 15 minutes: `Lunora-v0.9.0.apk` for the phone and `Lunora-v0.9.0.aab` for Google Play only. The tag must match `versionName` in `app/build.gradle.kts`.
+- **For a release:** publishing a release on GitHub, with a new tag such as `v0.9.1`, builds the app and attaches the files to it after about 15 minutes: `Lunora-v0.9.1.apk` for the phone and `Lunora-v0.9.1.aab` for Google Play only. The tag must match `versionName` in `app/build.gradle.kts`.
 - **On demand:** Actions → *Android build* → *Run workflow*. The debug APK is then under *Artifacts* on the page of the run, for a week.
 
 Releases are signed with the key in the four `LUNORA_KEY*` secrets of the repository; without them, a release gets the debug APK. How to create the key and the secrets: [`docs/play-store/upload-key.md`](docs/play-store/upload-key.md).
